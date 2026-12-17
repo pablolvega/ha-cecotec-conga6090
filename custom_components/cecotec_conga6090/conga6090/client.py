@@ -456,7 +456,7 @@ class CongaClient:
     # ------------------------------------------------------------------ cuenta y robots
 
     async def get_devices(self) -> list[Device]:
-        result = await self.request("GET", const.SVC_USER_BIND, None)
+        result = _maybe_json(await self.request("GET", const.SVC_USER_BIND, None))
         return [Device.from_bind(d) for d in result or [] if isinstance(d, dict)]
 
     async def get_history(self, robot_id: int, days: int = 60) -> list[CleaningRecord]:
@@ -464,8 +464,10 @@ class CongaClient:
         query = urlencode({"endTime": end, "page": 1, "pageSize": 2000, "robotId": robot_id,
                            "beginTime": end - days * 86_400_000})
         result = await self.request("GET", f"{const.SVC_HISTORY}?{query}", None)
-        rows = (result or {}).get("data") or []
-        return sorted((CleaningRecord.from_api(r) for r in rows), key=lambda r: r.begin, reverse=True)
+        result = _maybe_json(result)
+        rows = _maybe_json((result or {}).get("data")) or []
+        return sorted((CleaningRecord.from_api(r) for r in rows if isinstance(r, dict)),
+                      key=lambda r: r.begin, reverse=True)
 
     @staticmethod
     def history_image_url(record: CleaningRecord) -> str:

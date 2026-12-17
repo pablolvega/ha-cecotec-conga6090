@@ -1,6 +1,7 @@
 """Modelos de datos de alto nivel."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -21,6 +22,16 @@ STATE_RETURNING = "returning"
 STATE_UNKNOWN = "unknown"
 
 
+def _json(v: Any) -> Any:
+    """El servidor manda algunos campos como texto con JSON dentro (``'[{...}]'``)."""
+    if isinstance(v, str) and v[:1] in ("{", "["):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
+
+
 def _int(v: Any, default: int = 0) -> int:
     try:
         return int(v)
@@ -39,12 +50,13 @@ class Device:
 
     @classmethod
     def from_bind(cls, d: dict[str, Any]) -> Device:
-        versions = d.get("versions") or [{}]
+        versions = _json(d.get("versions"))
+        first = versions[0] if isinstance(versions, list) and versions else {}
         return cls(
             robot_id=_int(d.get("robotId")),
             name=d.get("nickname") or "Conga 6090",
             model=d.get("modeType") or "CRL30S",
-            firmware=(versions[0] or {}).get("versionName", ""),
+            firmware=first.get("versionName", "") if isinstance(first, dict) else "",
             online=_int(d.get("status")) == 1,
             raw=d,
         )
@@ -52,7 +64,8 @@ class Device:
     @property
     def last_status(self) -> RobotStatus | None:
         """Último estado que guarda el servidor (puede ser antiguo)."""
-        data = (self.raw.get("stats") or {}).get("data")
+        stats = _json(self.raw.get("stats"))
+        data = _json(stats.get("data")) if isinstance(stats, dict) else None
         if isinstance(data, dict) and "workMode" in data:
             return RobotStatus.from_push(data, robot_id=self.robot_id)
         return None

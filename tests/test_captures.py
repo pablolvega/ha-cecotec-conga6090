@@ -14,7 +14,7 @@ import pytest
 from conga6090 import const
 from conga6090.client import _prefs_from_orders, build_room_clean_order
 from conga6090.mapdata import FRAME_LIVE_MAP, FRAME_POSE, FRAME_SAVED_MAPS, parse_frame
-from conga6090.models import RobotStatus
+from conga6090.models import CleaningRecord, Device, RobotStatus
 
 CAPTURES = sorted((Path(__file__).resolve().parent.parent / "captures").glob("conga-*.flow"))
 pytestmark = pytest.mark.skipif(not CAPTURES, reason="no hay capturas locales")
@@ -116,3 +116,27 @@ def test_room_clean_order_matches_app(msgs: list[Any]) -> None:
     prefs = _prefs_from_orders(orders[0]["orders"]) if orders else {}
     assert rooms is not None
     assert build_room_clean_order(rooms, prefs) == app_order
+
+
+def _responses(msgs: list[Any], service: str) -> list[Any]:
+    out = []
+    for m in msgs:
+        if not m.from_client and m.type.name == "TEXT":
+            o = json.loads(m.content)
+            if o.get("service", "").split("?")[0] == service and "result" in o:
+                out.append(o["result"])
+    return out
+
+
+def test_real_device_list_parses(msgs: list[Any]) -> None:
+    result = _j(_responses(msgs, const.SVC_USER_BIND)[0])
+    devices = [Device.from_bind(d) for d in result]
+    assert devices and devices[0].robot_id > 0 and devices[0].firmware.startswith("S")
+    assert devices[0].last_status is not None
+
+
+def test_real_history_parses(msgs: list[Any]) -> None:
+    result = _j(_responses(msgs, const.SVC_HISTORY)[0])
+    rows = _j(result["data"])
+    records = [CleaningRecord.from_api(r) for r in rows]
+    assert len(records) >= 5 and all(r.duration_min >= 0 for r in records)

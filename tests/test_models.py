@@ -38,3 +38,14 @@ def test_history_record() -> None:
                                  "totalArea": 2880, "taskStatus": 1, "sweepImgUrl": "a.png"})
     assert r.area_m2 == pytest.approx(28.8)
     assert (r.end - r.begin).total_seconds() == 3000
+
+
+def test_device_real_format() -> None:
+    """Formato real de get_user_bind: versions y stats llegan como texto JSON."""
+    import json
+
+    d = Device.from_bind({"robotId": "5", "nickname": "Conga", "status": 1,
+                          "versions": json.dumps([{"versionName": "S3.5.32"}]),
+                          "stats": json.dumps({"clientType": "PHONE", "data": STATUS})})
+    assert d.firmware == "S3.5.32"
+    assert d.last_status is not None and d.last_status.battery == 100

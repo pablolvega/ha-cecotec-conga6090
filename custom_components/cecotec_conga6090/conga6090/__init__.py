@@ -24,7 +24,7 @@ from .exceptions import (
 from .mapdata import Pose, RobotMap, Room, parse_frame
 from .models import CleaningRecord, Device, RobotStatus
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "CleaningRecord",

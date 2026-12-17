@@ -171,9 +171,12 @@ class FakeCloud:
             elif not authed:
                 await reply(None, code=401)
             elif svc == "sweeper-robot-center/app/get_user_bind":
+                # Como el servidor real: versions y stats son texto con JSON dentro
                 await reply([{"robotId": str(ROBOT_ID), "nickname": "Conga", "modeType": "CRL30S",
-                              "versions": [{"versionName": "S3.5.32"}], "status": 1,
-                              "stats": {"data": STATUS}}])
+                              "versions": json.dumps([{"packageType": "target", "version": 32,
+                                                       "versionName": "S3.5.32", "ctrlVersion": "V5.0"}]),
+                              "status": 1,
+                              "stats": json.dumps({"clientType": "PHONE", "data": STATUS})}])
             elif svc == "sweeper-report/app/sweeping_info":
                 await reply({"total": "1", "data": [{"beginTime": 1_700_000_000, "endTime": 1_700_003_000,
                                                      "cleanTime": 50, "totalArea": 2880, "taskStatus": 1,
