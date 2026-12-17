@@ -54,6 +54,10 @@ DEVICE_CTRL_BASE = {
     "volume": -1,
 }
 
+# Tipo de zona en "arealist" (la app: GlobalRender.getAreaByteInfo)
+AREA_TYPE_CLEAN = 200
+AREA_TYPE_CLEAN_TWICE = 201
+
 # Preferencias por defecto de una estancia (si no hay programación de la que copiarlas)
 DEFAULT_WIND_POWER = 2
 DEFAULT_WATER_LEVEL = 10

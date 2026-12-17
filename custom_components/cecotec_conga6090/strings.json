@@ -193,6 +193,44 @@
           "description": "Up to 30 characters."
         }
       }
+    },
+    "clean_zone": {
+      "name": "Clean zone",
+      "description": "Cleans one or more rectangles drawn on the map. Coordinates in map millimetres, as used by the map card.",
+      "fields": {
+        "zones": {
+          "name": "Zones",
+          "description": "List of rectangles [x1, y1, x2, y2] (two opposite corners), up to 5."
+        },
+        "repeats": {
+          "name": "Passes",
+          "description": "1 or 2 passes."
+        }
+      }
+    },
+    "split_room": {
+      "name": "Split room",
+      "description": "Splits a room in two along a line drawn on the map. The line is extended to the room's walls.",
+      "fields": {
+        "line": {
+          "name": "Line",
+          "description": "Points [[x, y], …] in map millimetres; the first and last are used."
+        },
+        "room": {
+          "name": "Room",
+          "description": "Name or id of the room to split. Empty: the room the line crosses."
+        }
+      }
+    },
+    "merge_rooms": {
+      "name": "Merge rooms",
+      "description": "Merges rooms that touch each other into one.",
+      "fields": {
+        "rooms": {
+          "name": "Rooms",
+          "description": "Names or ids of two or more neighbouring rooms."
+        }
+      }
     }
   }
 }

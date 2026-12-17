@@ -193,6 +193,44 @@
           "description": "Hasta 30 caracteres."
         }
       }
+    },
+    "clean_zone": {
+      "name": "Limpiar zona",
+      "description": "Limpia uno o varios rectángulos dibujados en el mapa. Coordenadas en milímetros del mapa, las de la tarjeta del mapa.",
+      "fields": {
+        "zones": {
+          "name": "Zonas",
+          "description": "Lista de rectángulos [x1, y1, x2, y2] (dos esquinas opuestas), hasta 5."
+        },
+        "repeats": {
+          "name": "Pasadas",
+          "description": "1 o 2 pasadas."
+        }
+      }
+    },
+    "split_room": {
+      "name": "Dividir estancia",
+      "description": "Divide una estancia en dos con una línea dibujada en el mapa. La línea se prolonga hasta las paredes de la estancia.",
+      "fields": {
+        "line": {
+          "name": "Línea",
+          "description": "Puntos [[x, y], …] en milímetros del mapa; se usan el primero y el último."
+        },
+        "room": {
+          "name": "Estancia",
+          "description": "Nombre o id de la estancia a dividir. Vacío: la que cruza la línea."
+        }
+      }
+    },
+    "merge_rooms": {
+      "name": "Unir estancias",
+      "description": "Une en una sola estancias que se tocan.",
+      "fields": {
+        "rooms": {
+          "name": "Estancias",
+          "description": "Nombres o ids de dos o más estancias vecinas."
+        }
+      }
     }
   }
 }

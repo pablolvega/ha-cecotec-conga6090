@@ -29,6 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
     add_new_rooms()
     # Si el robot crea estancias nuevas (mapa rehecho), aparecen sus botones sin reiniciar.
     entry.async_on_unload(coordinator.async_add_listener(add_new_rooms))
+    entry.async_on_unload(coordinator.add_room_removal_listener(known.difference_update))
 
 
 class CongaRoomButton(CongaEntity, ButtonEntity):

@@ -90,3 +90,47 @@ rename_room:
       example: "Salón"
       selector:
         text:
+clean_zone:
+  target:
+    entity:
+      integration: cecotec_conga6090
+      domain: vacuum
+  fields:
+    zones:
+      required: true
+      example: "[[-1200, -900, 300, 800]]"
+      selector:
+        object:
+    repeats:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2
+          mode: box
+split_room:
+  target:
+    entity:
+      integration: cecotec_conga6090
+      domain: vacuum
+  fields:
+    line:
+      required: true
+      example: "[[-1200, 0], [300, 0]]"
+      selector:
+        object:
+    room:
+      example: "Salón"
+      selector:
+        text:
+merge_rooms:
+  target:
+    entity:
+      integration: cecotec_conga6090
+      domain: vacuum
+  fields:
+    rooms:
+      required: true
+      example: '["Salón", 12]'
+      selector:
+        object:

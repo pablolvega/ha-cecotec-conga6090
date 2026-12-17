@@ -34,6 +34,13 @@ PLANS_REFRESH = timedelta(hours=1)
 SERVICE_SAVE_PLAN: Final = "save_plan"
 SERVICE_DELETE_PLAN: Final = "delete_plan"
 SERVICE_RENAME_ROOM: Final = "rename_room"
+SERVICE_SPLIT_ROOM: Final = "split_room"
+SERVICE_MERGE_ROOMS: Final = "merge_rooms"
+SERVICE_CLEAN_ZONE: Final = "clean_zone"
+# Las coordenadas de los servicios van en milímetros del mapa, como las de la tarjeta del mapa
+# (atributos calibration_points y rooms de la imagen).
+MM_PER_M: Final = 1000
+MAX_ZONES: Final = 5
 
 # Días como en datetime.weekday(): el índice es el número de día (0 = lunes).
 WEEKDAYS: Final = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

@@ -56,6 +56,12 @@ EVENT_PLANS = "plans"
 
 Listener = Callable[[str, "int | None", Any], None]
 
+# Dividir y unir estancias: la app espera hasta 20 s y luego vuelve a leer el mapa.
+ROOM_EDIT_TIMEOUT = 20.0
+ROOM_EDIT_MAP_DELAY = 2.0
+ROOM_EDIT_MAP_TRIES = 5
+MIN_ZONE_SIDE = 0.3  # m
+
 
 def _dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
@@ -675,6 +681,96 @@ class CongaClient:
         await self.send_to_robot(robot_id, "setPlanData6090", payload)
         return await self.get_map(robot_id, force=True)
 
+    async def split_room(self, robot_id: int, start: tuple[float, float], end: tuple[float, float],
+                         room_id: int | None = None) -> RobotMap:
+        """Divide una estancia en dos con una línea (``splitRoom``, API.md §7.5).
+
+        ``start`` y ``end`` van en metros del mapa. La línea se prolonga hasta el borde de la
+        estancia, como hace la app. Sin ``room_id`` se usa la estancia que cruza la línea.
+        Devuelve el mapa releído, ya con las dos estancias.
+        """
+        robot_map = await self.get_map(robot_id, force=True)
+        try:
+            room_id, p0, p1 = robot_map.split_line(start, end, room_id)
+        except ValueError as err:
+            raise CongaError(str(err)) from err
+        return await self._edit_rooms(robot_id, robot_map, "splitRoom", {
+            "mapId": _map_head_id(robot_map), "roomId": int(room_id),
+            "startX": round(p0[0], 3), "startY": round(p0[1], 3),
+            "endX": round(p1[0], 3), "endY": round(p1[1], 3),
+        })
+
+    async def merge_rooms(self, robot_id: int, room_ids: Iterable[int]) -> RobotMap:
+        """Une estancias vecinas en una (``mergeRooms``, API.md §7.5). Devuelve el mapa releído."""
+        ids = list(dict.fromkeys(int(i) for i in room_ids))
+        if len(ids) < 2:
+            raise CongaError("indica al menos dos estancias")
+        robot_map = await self.get_map(robot_id, force=True)
+        neighbours = robot_map.room_neighbours()
+        unknown = [i for i in ids if i not in neighbours]
+        if unknown:
+            valid = ", ".join(f"{r.room_id} ({r.name})" for r in robot_map.rooms)
+            raise CongaError(f"estancias desconocidas: {unknown}. Válidas: {valid}")
+        # Tienen que formar un bloque: cada una toca a alguna de las otras.
+        reached, todo = {ids[0]}, [ids[0]]
+        while todo:
+            for other in neighbours[todo.pop()] & set(ids) - reached:
+                reached.add(other)
+                todo.append(other)
+        if reached != set(ids):
+            raise CongaError("solo se pueden unir estancias que se tocan")
+        return await self._edit_rooms(robot_id, robot_map, "mergeRooms", {
+            "mapId": _map_head_id(robot_map), "roomsId": [sorted(ids)],
+        })
+
+    async def _edit_rooms(self, robot_id: int, robot_map: RobotMap, control: str,
+                          data: dict[str, Any]) -> RobotMap:
+        """Manda ``splitRoom``/``mergeRooms`` y relee el mapa hasta ver las estancias nuevas.
+
+        Si el robot no contesta al comando, se mira igualmente el mapa: lo que cuenta es el cambio.
+        """
+        before = {r.room_id for r in robot_map.rooms}
+        answered = True
+        try:
+            await self.send_to_robot(robot_id, control, data, timeout=ROOM_EDIT_TIMEOUT)
+        except CongaTimeoutError:
+            answered = False
+        for _ in range(ROOM_EDIT_MAP_TRIES):
+            await asyncio.sleep(ROOM_EDIT_MAP_DELAY)
+            try:
+                robot_map = await self.get_map(robot_id, force=True)
+            except CongaError as err:
+                _LOGGER.debug("Mapa tras editar estancias: %s", err)
+                continue
+            if {r.room_id for r in robot_map.rooms} != before:
+                return robot_map
+        if not answered:
+            raise CongaTimeoutError(f"el robot no respondió a {control}")
+        _LOGGER.warning("El robot aceptó %s pero las estancias del mapa siguen igual", control)
+        return robot_map
+
+    async def clean_zones(self, robot_id: int, zones: Iterable[Iterable[float]], *,
+                          twice_clean: bool = False) -> None:
+        """Limpia una o varias zonas rectangulares (``setRoomCleanPlan`` con ``arealist``).
+
+        Cada zona es ``(x1, y1, x2, y2)`` en metros del mapa (dos esquinas opuestas).
+        La app manda así las zonas de sus programaciones (API.md §7.6).
+        """
+        areas = []
+        for i, zone in enumerate(zones, start=1):
+            vals = [float(v) for v in zone]
+            if len(vals) != 4:
+                raise CongaError(f"zona no válida: {vals}; hace falta [x1, y1, x2, y2]")
+            x1, x2 = sorted((vals[0], vals[2]))
+            y1, y2 = sorted((vals[1], vals[3]))
+            if x2 - x1 < MIN_ZONE_SIDE or y2 - y1 < MIN_ZONE_SIDE:
+                raise CongaError(f"zona demasiado pequeña: lados de al menos {MIN_ZONE_SIDE} m")
+            areas.append(build_zone_area(i, (x1, y1, x2, y2), twice_clean=twice_clean))
+        if not areas:
+            raise CongaError("no hay zonas que limpiar")
+        order = {**build_room_clean_order([]), "arealist": areas}
+        await self.send_to_robot(robot_id, "setRoomCleanPlan", {"order": order})
+
     async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
                           wind_power: int | None = None, water_level: int | None = None,
                           twice_clean: bool | None = None) -> None:
@@ -756,6 +852,24 @@ def build_room_clean_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any
         })
     return {"arealist": [], "day_time": 0, "enable": 0, "mapid": 0, "orderid": 0, "repeat": 0,
             "roomPer": room_per, "virwallList": [], "weekday": 0}
+
+
+def build_zone_area(area_id: int, zone: tuple[float, float, float, float], *,
+                    twice_clean: bool = False) -> dict[str, Any]:
+    """Zona de ``arealist`` como la arma la app (``CleanOrder.Area``): esquinas en metros, en texto."""
+    x1, y1, x2, y2 = zone
+    corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+
+    def point(x: float, y: float) -> dict[str, str]:
+        return {"PointX": str(round(x, 3)), "PointY": str(round(y, 3))}
+
+    return {"ID": area_id, "PointList": [point(x, y) for x, y in corners],
+            "Type": const.AREA_TYPE_CLEAN_TWICE if twice_clean else const.AREA_TYPE_CLEAN,
+            "center": point((x1 + x2) / 2, (y1 + y2) / 2), "count": len(corners), "name": ""}
+
+
+def _map_head_id(robot_map: RobotMap) -> int:
+    return int(robot_map.head.get("mapHeadId") or robot_map.map_id or 0)
 
 
 def plan_order_template() -> dict[str, Any]:

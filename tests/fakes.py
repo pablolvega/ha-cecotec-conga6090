@@ -59,23 +59,33 @@ def _chain(room_id: int, pts: list[tuple[int, int]]) -> bytes:
 
 def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
                    marks: dict[tuple[int, int], int] | None = None,
-                   names: dict[int, str] | None = None, walls: bool = False) -> bytes:
+                   names: dict[int, str] | None = None, walls: bool = False,
+                   layout: str = "normal") -> bytes:
     """Mapa 40x40: pared alrededor, estancia 10 a la izquierda, 11 a la derecha (limpiada).
 
     ``marks`` cambia celdas concretas (x, y) de la rejilla, para comprobar dónde caen al dibujar.
+    ``layout``: ``"split"`` parte la 10 en 10 (arriba) y 12 (abajo, y < 20); ``"merged"`` une la 11
+    a la 10.
     """
     grid = bytearray(size * size)
     for y in range(5, 35):
         for x in range(5, 35):
             edge = x in (5, 34) or y in (5, 34)
-            grid[y * size + x] = 255 if edge else (10 if x < 20 else 61)
+            room = 10 if x < 20 else 61
+            if layout == "split" and x < 20 and y < 20:
+                room = 12
+            elif layout == "merged":
+                room = 10
+            grid[y * size + x] = 255 if edge else room
     for (x, y), value in (marks or {}).items():
         grid[y * size + x] = value
     head = (f_int(1, map_id) + f_int(2, size) + f_int(3, size) + f_float(4, -1.0) + f_float(5, -1.0)
             + f_float(6, 1.0) + f_float(7, 1.0) + f_float(8, 0.05))
-    names = {10: "Salón", 11: "Cocina", **(names or {})}
+    names = {10: "Salón", 11: "Cocina", 12: "Estancia 12", **(names or {})}
     room10 = f_int(1, 10) + f_bytes(2, names[10].encode()) + f_bytes(8, f_float(1, -0.4) + f_float(2, 0.0))
     room11 = f_int(1, 11) + f_bytes(2, names[11].encode()) + f_bytes(8, f_float(1, 0.4) + f_float(2, 0.0))
+    room12 = f_int(1, 12) + f_bytes(2, names[12].encode()) + f_bytes(8, f_float(1, -0.4) + f_float(2, -0.4))
+    rooms = {"normal": [room10, room11], "split": [room10, room11, room12], "merged": [room10]}[layout]
     house = f_int(1, 7) + f_bytes(2, b"Casa") + f_bytes(5, f_int(1, map_id) + f_bytes(2, b"Casa"))
     wall = f_bytes(9, f_int(2, 1) + f_bytes(4, f_float(1, 0.0) + f_float(2, 0.0))) if walls else b""
     charger = f_float(1, 0.0) + f_float(2, -0.6) + f_float(3, 0.0)
@@ -84,7 +94,7 @@ def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
         f_bytes(2, f_int(1, 1) + f_float(2, x / 10) + f_float(3, -0.5 + x / 20)) for x in range(-5, 6))
     return (f_int(1, 0 if live else 3) + f_bytes(3, head) + f_bytes(4, f_bytes(1, bytes(grid)))
             + f_bytes(6, path) + f_bytes(7, charger) + f_bytes(8, pose)
-            + f_bytes(12, room10) + f_bytes(12, room11)
+            + b"".join(f_bytes(12, r) for r in rooms)
             + f_bytes(14, _chain(10, rect_chain(6, 6, 19, 33))) + f_bytes(14, _chain(11, rect_chain(20, 6, 33, 33)))
             + f_bytes(17, house) + wall)
 
@@ -130,6 +140,7 @@ class FakeCloud:
         self.send_empty_map = False
         self.room_names: dict[int, str] = {}
         self.map_walls = False
+        self.map_layout = "normal"
         self.orders: list[dict[str, Any]] = [
             {"orderid": 5001, "order_name": "Mañanas", "enable": 1, "repeat": 1, "weekday": 0b0101010,
              "day_time": 9 * 60 + 15, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": [
@@ -235,7 +246,8 @@ class FakeCloud:
                 await ws.send_bytes(frame(1, zlib.compress(b"")))
             else:
                 await ws.send_bytes(pose_frame(0.1, 0.2, 0.3))
-                await ws.send_bytes(live_map_frame(names=self.room_names, walls=self.map_walls))
+                await ws.send_bytes(live_map_frame(names=self.room_names, walls=self.map_walls,
+                                                   layout=self.map_layout))
         elif control == "getMapAll":
             await push({"result": 0, "control": "getMapAll"})
             await ws.send_bytes(saved_maps_frame())
@@ -250,6 +262,12 @@ class FakeCloud:
             await push({"result": 0, "control": control})
         elif control == "setPlanData6090":
             self.room_names.update({r["roomID"]: r["roomName"] for r in data["roomInfo"]})
+            await push({"result": 0, "control": control})
+        elif control == "splitRoom":
+            self.map_layout = "split"
+            await push({"result": 0, "control": control})
+        elif control == "mergeRooms":
+            self.map_layout = "merged"
             await push({"result": 0, "control": control})
         elif control == "set_mode":
             await push({"result": 0, "control": "set_mode", "value": data["value"], "ctrltype": 1})

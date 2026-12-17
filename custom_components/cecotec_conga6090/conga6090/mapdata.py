@@ -270,6 +270,122 @@ class RobotMap:
                 out[int(chain["roomId"])] = simplify_polygon(pts, tolerance)
         return out
 
+    # -- estancias en la rejilla
+    def room_at_cell(self, cx: int, cy: int) -> int | None:
+        """Estancia de la celda (también si está marcada como ya limpiada), o None."""
+        w, h, g = self.width, self.height, self.grid
+        if not (0 <= cx < w and 0 <= cy < h) or len(g) != w * h:
+            return None
+        return cell_room(g[cy * w + cx])
+
+    def room_at(self, x: float, y: float) -> int | None:
+        """Estancia en el punto ``(x, y)`` en metros del mapa, o None."""
+        cx, cy = self.world_to_cell(x, y)
+        return self.room_at_cell(int(cx), int(cy))
+
+    def room_neighbours(self) -> dict[int, set[int]]:
+        """Estancias que se tocan: por la rejilla (celdas contiguas) y por ``roomChain`` (``value``)."""
+        known = {r.room_id for r in self.rooms}
+        out: dict[int, set[int]] = {rid: set() for rid in known}
+
+        def link(a: int | None, b: int | None) -> None:
+            if a is not None and b is not None and a != b and a in out and b in out:
+                out[a].add(b)
+                out[b].add(a)
+
+        for chain in self.data.get("roomChain", []):
+            rid = chain.get("roomId")
+            for p in chain.get("points", []):
+                value = p.get("value")
+                if isinstance(value, int) and value >= 0:
+                    link(rid, cell_room(value) or value)
+        w, h, g = self.width, self.height, self.grid
+        if w and h and len(g) == w * h:
+            rows = [y for y in range(h) if any(g[y * w:(y + 1) * w])]
+            cols = [x for x in range(w) if any(g[x::w])]
+            if not rows or not cols:
+                return out
+            for y in range(rows[0], rows[-1] + 1):
+                row = y * w
+                for x in range(cols[0], cols[-1] + 1):
+                    a = cell_room(g[row + x])
+                    if a is None:
+                        continue
+                    if x + 1 < w:
+                        link(a, cell_room(g[row + x + 1]))
+                    if y + 1 < h:
+                        link(a, cell_room(g[row + w + x]))
+        return out
+
+    def split_line(self, start: tuple[float, float], end: tuple[float, float],
+                   room_id: int | None = None) -> tuple[int, tuple[float, float], tuple[float, float]]:
+        """Ajusta una línea dibujada para dividir una estancia, como hace la app.
+
+        La app manda los extremos sobre el borde de la estancia. Aquí se prolonga la recta que
+        pasa por ``start`` y ``end`` (metros) en los dos sentidos y se toma el tramo que queda dentro
+        de la estancia y que más se solapa con lo dibujado. Si no se indica ``room_id``, se usa la
+        estancia por la que pasa más trozo de la línea dibujada. Devuelve
+        ``(room_id, inicio, fin)`` en metros.
+        """
+        (x0, y0), (x1, y1) = self.world_to_cell(*start), self.world_to_cell(*end)
+        length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+        if length < 2:
+            raise ValueError("la línea es demasiado corta")
+        dx, dy = (x1 - x0) / length, (y1 - y0) / length
+        step = 0.5
+        reach = float(max(self.width, self.height) * 2)
+        n_before = int(reach / step)
+        n_total = n_before + int((length + reach) / step)
+        samples: list[tuple[float, int | None, float, float]] = []  # (t, estancia, x, y)
+        for i in range(n_total + 1):
+            t = -reach + i * step
+            cx, cy = x0 + dx * t, y0 + dy * t
+            samples.append((t, self.room_at_cell(int(cx), int(cy)), cx, cy))
+
+        if room_id is None:
+            inside: dict[int, int] = {}
+            for t, rid, _, _ in samples:
+                if rid is not None and 0 <= t <= length:
+                    inside[rid] = inside.get(rid, 0) + 1
+            if not inside:
+                raise ValueError("la línea no pasa por ninguna estancia")
+            room_id = max(inside, key=inside.__getitem__)
+
+        # Tramos seguidos dentro de la estancia; se elige el que más se solapa con lo dibujado.
+        runs: list[tuple[int, int]] = []
+        begin: int | None = None
+        for i, (_, rid, _, _) in enumerate(samples):
+            if rid == room_id and begin is None:
+                begin = i
+            elif rid != room_id and begin is not None:
+                runs.append((begin, i - 1))
+                begin = None
+        if begin is not None:
+            runs.append((begin, len(samples) - 1))
+
+        def overlap(run: tuple[int, int]) -> float:
+            a, b = samples[run[0]][0], samples[run[1]][0]
+            return min(b, length) - max(a, 0.0)
+
+        if not runs or overlap(best := max(runs, key=overlap)) <= 0:
+            raise ValueError(f"la línea no cruza la estancia {room_id}")
+        a, b = samples[best[0]], samples[best[1]]
+        if b[0] - a[0] < 2:
+            raise ValueError(f"la línea apenas toca la estancia {room_id}")
+        # Celda del borde: se redondea al centro de la celda.
+        p0 = self.cell_to_world(int(a[2]) + 0.5, int(a[3]) + 0.5)
+        p1 = self.cell_to_world(int(b[2]) + 0.5, int(b[3]) + 0.5)
+        return room_id, p0, p1
+
+
+def cell_room(value: int) -> int | None:
+    """Id de estancia de un valor de la rejilla (10–49, o 60–99 si ya está limpiada)."""
+    if ROOM_MIN <= value <= ROOM_MAX:
+        return value
+    if ROOM_MIN + CLEANED_OFFSET <= value <= ROOM_MAX + CLEANED_OFFSET:
+        return value - CLEANED_OFFSET
+    return None
+
 
 @dataclass(frozen=True)
 class MapView:

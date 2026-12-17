@@ -20,9 +20,14 @@ from .conga6090 import CleaningPlan, CongaError
 from .const import (
     COMMAND_CLEAN_ROOMS,
     COMMAND_REFRESH_MAP,
+    MAX_ZONES,
+    MM_PER_M,
+    SERVICE_CLEAN_ZONE,
     SERVICE_DELETE_PLAN,
+    SERVICE_MERGE_ROOMS,
     SERVICE_RENAME_ROOM,
     SERVICE_SAVE_PLAN,
+    SERVICE_SPLIT_ROOM,
     WATER_LEVELS,
     WEEKDAYS,
 )
@@ -55,6 +60,32 @@ SAVE_PLAN_SCHEMA = {
 }
 
 
+COORD = vol.Coerce(float)
+POINT = vol.All(vol.ExactSequence([COORD, COORD]))
+ZONE = vol.All(vol.ExactSequence([COORD, COORD, COORD, COORD]))
+
+
+def _zone_list(value: Any) -> list[Any]:
+    """Una zona ``[x1, y1, x2, y2]`` o una lista de zonas (lo que manda la tarjeta del mapa)."""
+    value = cv.ensure_list(value)
+    if len(value) == 4 and all(isinstance(v, (int, float, str)) for v in value):
+        return [value]
+    return value
+
+
+CLEAN_ZONE_SCHEMA = {
+    vol.Required("zones"): vol.All(_zone_list, vol.Length(min=1, max=MAX_ZONES), [ZONE]),
+    vol.Optional("repeats", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=2)),
+}
+SPLIT_ROOM_SCHEMA = {
+    vol.Required("line"): vol.All(cv.ensure_list, vol.Length(min=2), [POINT]),
+    vol.Optional("room"): ROOM_REF,
+}
+MERGE_ROOMS_SCHEMA = {
+    vol.Required("rooms"): vol.All(cv.ensure_list, vol.Length(min=2), [ROOM_REF]),
+}
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     async_add_entities([CongaVacuum(entry.runtime_data)])
@@ -66,6 +97,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
         SERVICE_RENAME_ROOM,
         {vol.Required("room"): ROOM_REF, vol.Required("name"): vol.All(cv.string, vol.Length(min=1, max=30))},
         "async_rename_room")
+    platform.async_register_entity_service(SERVICE_CLEAN_ZONE, CLEAN_ZONE_SCHEMA, "async_clean_zone")
+    platform.async_register_entity_service(SERVICE_SPLIT_ROOM, SPLIT_ROOM_SCHEMA, "async_split_room")
+    platform.async_register_entity_service(SERVICE_MERGE_ROOMS, MERGE_ROOMS_SCHEMA, "async_merge_rooms")
 
 
 class CongaVacuum(CongaEntity, StateVacuumEntity):
@@ -209,3 +243,23 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
     async def async_rename_room(self, room: Any, name: str) -> None:
         room_id = self._room_ids([room])[0]
         await self._run(self.coordinator.async_rename_room(room_id, name), "cambiar el nombre de la estancia")
+
+    async def async_clean_zone(self, zones: list[list[float]], repeats: int = 1) -> None:
+        """Limpia rectángulos dibujados en el mapa: ``[x1, y1, x2, y2]`` en mm."""
+        client, robot = self._client_robot
+        meters = [[v / MM_PER_M for v in zone] for zone in zones]
+        await self._run(client.clean_zones(robot, meters, twice_clean=repeats > 1), "limpiar la zona")
+
+    async def async_split_room(self, line: list[list[float]], room: Any = None) -> None:
+        """Divide una estancia con una línea (primer y último punto, en mm)."""
+        c = self.coordinator
+        room_id = self._room_ids([room])[0] if room is not None else None
+        start, end = line[0], line[-1]
+        await self._run(c.async_edit_rooms(c.client.split_room(
+            c.robot_id, (start[0] / MM_PER_M, start[1] / MM_PER_M), (end[0] / MM_PER_M, end[1] / MM_PER_M),
+            room_id)), "dividir la estancia")
+
+    async def async_merge_rooms(self, rooms: list[Any]) -> None:
+        c = self.coordinator
+        await self._run(c.async_edit_rooms(c.client.merge_rooms(c.robot_id, self._room_ids(rooms))),
+                        "unir las estancias")

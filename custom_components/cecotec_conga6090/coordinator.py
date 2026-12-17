@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import logging
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -12,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -49,6 +51,8 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 ACTIVE_STATES = {"cleaning", "paused", "returning"}
+# Entidades que se crean por estancia (unique_id = "<robot>_<clave>_<estancia>")
+ROOM_ENTITY_KEYS = ("clean_room", "room_name")
 
 type CongaConfigEntry = ConfigEntry[CongaCoordinator]
 
@@ -92,6 +96,7 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
         self._closed = False
         self._map_blob: str | None = None  # mapa comprimido para la caché
         self._unsub_client = client.add_listener(self._on_client_event)
+        self._room_removal_listeners: list[Callable[[set[int]], None]] = []
         self.data = CongaData()
 
     # ------------------------------------------------------------------ caché persistente
@@ -254,6 +259,33 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
     async def async_rename_room(self, room_id: int, name: str) -> None:
         robot_map = await self.client.rename_room(self.robot_id, room_id, name)
         self.async_set_updated_data(self._with_map(self.data, robot_map))
+
+    async def async_edit_rooms(self, coro: Any) -> None:
+        """Divide o une estancias (``coro`` devuelve el mapa nuevo) y quita las entidades sobrantes."""
+        before = {r.room_id for r in self.data.rooms}
+        robot_map = await coro
+        self.async_set_updated_data(self._with_map(self.data, robot_map))
+        gone = before - {r.room_id for r in robot_map.rooms}
+        if gone and robot_map.rooms:
+            self._remove_room_entities(gone)
+
+    @callback
+    def add_room_removal_listener(self, listener: Callable[[set[int]], None]) -> Callable[[], None]:
+        """Avisa a las plataformas de las estancias borradas, para que puedan volver a crearlas."""
+        self._room_removal_listeners.append(listener)
+        return lambda: self._room_removal_listeners.remove(listener)
+
+    @callback
+    def _remove_room_entities(self, room_ids: set[int]) -> None:
+        registry = er.async_get(self.hass)
+        for room_id in room_ids:
+            for key in ROOM_ENTITY_KEYS:
+                unique_id = f"{self.robot_id}_{key}_{room_id}"
+                for domain in ("button", "text"):
+                    if entity_id := registry.async_get_entity_id(domain, DOMAIN, unique_id):
+                        registry.async_remove(entity_id)
+        for listener in list(self._room_removal_listeners):
+            listener(room_ids)
 
     async def async_refresh_map(self) -> None:
         self._map_due = True

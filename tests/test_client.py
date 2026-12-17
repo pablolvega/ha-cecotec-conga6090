@@ -210,3 +210,60 @@ def test_parse_bind_list_formats() -> None:
     assert _parse_id_list(["137", 8]) == [137, 8]
     assert _parse_id_list("137,8") == [137, 8]
     assert _parse_id_list(None) == []
+
+
+def test_split_and_merge_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("conga6090.client.ROOM_EDIT_MAP_DELAY", 0)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            # Línea corta dentro de la estancia 10 (x de -0.7 a 0.0 m): se alarga hasta sus bordes.
+            m = await c.split_room(ROBOT_ID, (-0.5, -0.2), (-0.3, -0.2))
+            assert [r.room_id for r in m.rooms] == [10, 11, 12]
+            with pytest.raises(CongaError, match="no pasa por ninguna"):
+                await c.split_room(ROBOT_ID, (-3.0, -3.0), (-2.0, -3.0))
+            with pytest.raises(CongaError, match="al menos dos"):
+                await c.merge_rooms(ROBOT_ID, [10])
+            with pytest.raises(CongaError, match="desconocidas"):
+                await c.merge_rooms(ROBOT_ID, [10, 40])
+            m = await c.merge_rooms(ROBOT_ID, [11, 10])
+            assert [r.room_id for r in m.rooms] == [10]
+
+    cloud = run(body)
+    split = next(cmd for cmd in cloud.commands if cmd["control"] == "splitRoom")
+    assert split["mapId"] == 99 and split["roomId"] == 10
+    assert split["startX"] == pytest.approx(-0.675) and split["endX"] == pytest.approx(-0.025)
+    assert split["startY"] == split["endY"] == pytest.approx(-0.225)
+    merge = next(cmd for cmd in cloud.commands if cmd["control"] == "mergeRooms")
+    assert merge == {"control": "mergeRooms", "mapId": 99, "roomsId": [[10, 11]]}
+
+
+def test_room_neighbours() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        cloud.map_layout = "split"  # 12 abajo a la izquierda: toca a la 10 y a la 11
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            m = await c.get_map(ROBOT_ID)
+            assert m.room_neighbours() == {10: {11, 12}, 11: {10, 12}, 12: {10, 11}}
+
+    run(body)
+
+
+def test_clean_zones_payload() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.clean_zones(ROBOT_ID, [(0.5, 0.4, -0.5, -0.2)], twice_clean=True)
+            with pytest.raises(CongaError, match="pequeña"):
+                await c.clean_zones(ROBOT_ID, [(0, 0, 0.1, 1)])
+            with pytest.raises(CongaError, match="no válida"):
+                await c.clean_zones(ROBOT_ID, [(0, 0, 1)])
+
+    cloud = run(body)
+    plans = [cmd for cmd in cloud.commands if cmd["control"] == "setRoomCleanPlan"]
+    assert len(plans) == 1
+    order = plans[0]["order"]
+    assert order["roomPer"] == []
+    assert order["arealist"] == [{
+        "ID": 1, "Type": 201, "count": 4, "name": "",
+        "PointList": [{"PointX": "-0.5", "PointY": "-0.2"}, {"PointX": "0.5", "PointY": "-0.2"},
+                      {"PointX": "0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "0.4"}],
+        "center": {"PointX": "0.0", "PointY": "0.1"}}]
