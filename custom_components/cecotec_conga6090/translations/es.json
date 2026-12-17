@@ -98,6 +98,101 @@
       "plans": {
         "name": "Planes"
       }
+    },
+    "switch": {
+      "plan": {
+        "name": "Plan {plan}"
+      }
+    },
+    "text": {
+      "room_name": {
+        "name": "Nombre de {room}"
+      }
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "monday": "Lunes",
+        "tuesday": "Martes",
+        "wednesday": "Miércoles",
+        "thursday": "Jueves",
+        "friday": "Viernes",
+        "saturday": "Sábado",
+        "sunday": "Domingo"
+      }
+    }
+  },
+  "services": {
+    "save_plan": {
+      "name": "Guardar programación",
+      "description": "Crea una programación en el robot o, si indicas una existente, la reemplaza.",
+      "fields": {
+        "plan": {
+          "name": "Programación existente",
+          "description": "Nombre o id de la programación que se reemplaza. Vacío para crear una nueva."
+        },
+        "name": {
+          "name": "Nombre",
+          "description": "Nombre de la programación (hasta 30 caracteres)."
+        },
+        "time": {
+          "name": "Hora",
+          "description": "Hora de inicio."
+        },
+        "days": {
+          "name": "Días",
+          "description": "Días de la semana en que limpia."
+        },
+        "rooms": {
+          "name": "Estancias",
+          "description": "Lista de nombres o ids de estancia. Vacío para toda la casa."
+        },
+        "enabled": {
+          "name": "Activa",
+          "description": "Si la programación queda activada."
+        },
+        "repeat": {
+          "name": "Repetir",
+          "description": "Repetir cada semana; si no, solo la próxima vez."
+        },
+        "wind_power": {
+          "name": "Potencia de aspiración",
+          "description": "0 a 3. Vacío para usar la de cada estancia."
+        },
+        "water_level": {
+          "name": "Nivel de agua",
+          "description": "0 sin fregar; 10 a 13 de menos a más. Vacío para usar el de cada estancia."
+        },
+        "twice_clean": {
+          "name": "Doble pasada",
+          "description": "Pasar dos veces. Vacío para usar la de cada estancia."
+        }
+      }
+    },
+    "delete_plan": {
+      "name": "Borrar programación",
+      "description": "Borra una programación del robot.",
+      "fields": {
+        "plan": {
+          "name": "Programación",
+          "description": "Nombre o id de la programación."
+        }
+      }
+    },
+    "rename_room": {
+      "name": "Cambiar nombre de estancia",
+      "description": "Cambia el nombre de una estancia en el robot (se ve también en la app).",
+      "fields": {
+        "room": {
+          "name": "Estancia",
+          "description": "Nombre actual o id de la estancia."
+        },
+        "name": {
+          "name": "Nombre nuevo",
+          "description": "Hasta 30 caracteres."
+        }
+      }
     }
   }
 }

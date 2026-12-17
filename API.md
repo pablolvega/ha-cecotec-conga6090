@@ -329,12 +329,10 @@ existe en el APK, pero la app del 6090 no lo usa. Es una segunda opción si fall
 
 `set_preference` (potencia/agua), `set_direct` (control manual), `set_navigation`,
 `set_mult_navigation` (ir a un punto), `set_area` / `set_virwall` (zonas y paredes virtuales),
-`setOrder6090` / `deleteOrder6090` (programaciones), `set_quiet_time`, `set_voice`,
+`setOrder6090` / `deleteOrder6090` (programaciones, §7.2), `set_quiet_time`, `set_voice`,
 `get_consumables` / `set_consumables`, `get_device_info`, `setSaveMap`, `splitRoom` / `mergeRooms`.
 
-Renombrar estancias: la app lo hace en `RoomEditFragment` / `RoomNameDialog`, con campos
-`room_id_list` y `room_name_list`. El comando exacto no se ha visto: hace falta una captura
-renombrando una estancia.
+Renombrar estancias: `setPlanData6090` (§7.4).
 
 ---
 
@@ -453,12 +451,44 @@ REST aparte para las estancias.
 ```
 
 - `day_time` = minutos desde medianoche (555 = 09:15).
-- `weekday` = máscara de bits de los días (20 = 0b10100). **Pendiente:** qué día es cada bit.
-  La librería supone bit 0 = lunes (`WEEKDAY_BIT_OF_MONDAY` en `models.py`).
-- `order_name` = nombre del plan.
-- La app arma el JSON de `setOrder6090` concatenando texto (`"orderid":`, `"day_time":`,
-  `"repeat":`, `"weekday":`, `"enable":`), pero el envoltorio exacto no se ha visto: hace falta
-  una captura creando o activando un plan.
+- `weekday` = máscara de bits de los días: **bit 0 = domingo, bit 1 = lunes … bit 6 = sábado**.
+  La app usa `1 << (Calendar.DAY_OF_WEEK - 1)` y un plan de martes y jueves vale 20 (0b10100). ✅
+- `order_name` = nombre del plan. `orderid` = segundos Unix del momento en que se creó.
+
+Crear, cambiar, activar o desactivar (sacado del APK descompilado, `MasterRequest.savePlanTime6090`
+con la clase `SubscribeTask6090`; la app reenvía la orden entera, con el mismo `orderid` si cambia
+una existente):
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],"data":{"control":"setOrder6090","order":{
+  "orderid":<segundos Unix>,"order_name":"Noches","enable":1,"repeat":1,"weekday":20,
+  "day_time":1290,"mapid":<MAP_ID>,"arealist":[],"virwallList":[],
+  "roomPer":[{"room_id":11,"room_name":"Cocina","windpower":2,"waterlevel":10,"twiceclean":0,
+              "carpet":0,"cleanmode":0,"room_type":0,"room_material":0,"sweep_mode":0,
+              "isDone":false,"isExist":false,"isExpland":false}]}}}
+```
+
+Borrar: `{"control":"deleteOrder6090","orderid":<id>}`. El robot contesta con un push del mismo
+`control` (y `result`); la app vuelve a pedir `getOrder6090`.
+
+- `windpower`: 0–3 (la app propone 1, 2 o 3). `waterlevel`: 0 sin fregar, 10–13 de menos a más.
+
+### 7.4 Nombre de las estancias (`setPlanData6090`) 🔎
+
+La app (`ActivityCleanPlan.saveCleanPlan` → `MasterRequest.userSelectMapPlan6090`) reenvía el
+plan del mapa entero: todas las estancias con su nombre, tipo y material, y las paredes
+virtuales:
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],"data":{"control":"setPlanData6090",
+  "mapid":<mapHeadId>,"mapName":"Casa","virwallList":[],
+  "roomInfo":[{"roomID":10,"roomName":"Salón","roomTypeId":0,"roomMaterialId":0,"cleanStatus":0}, …]}}
+```
+
+Los datos salen del mapa (`roomDataInfo`: `roomName`, `roomTypeId`, `meterialId`, `cleanState`;
+`houseInfos[].maps[].mapName`). La librería solo lo manda si el mapa no tiene paredes virtuales
+ni zonas prohibidas (`virtualWalls`, `areasInfo`), porque su conversión a `virwallList` no está
+verificada: reenviar la lista vacía las borraría.
 
 ### 7.3 Historial ✅
 

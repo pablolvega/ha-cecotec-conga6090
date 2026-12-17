@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from collections.abc import Iterable
 from typing import Any
 
 from .const import (
@@ -139,9 +140,20 @@ class CleaningRecord:
         )
 
 
-# Bits de ``weekday`` en las programaciones: bit 0 = lunes … bit 6 = domingo.
-# PENDIENTE DE CONFIRMAR con un plan cuyos días se conozcan (API.md §7.2).
-WEEKDAY_BIT_OF_MONDAY = 0
+# Bits de ``weekday`` en las programaciones: bit 0 = domingo, bit 1 = lunes … bit 6 = sábado
+# (la app usa ``1 << (Calendar.DAY_OF_WEEK - 1)``; confirmado con un plan de martes y jueves = 20).
+WEEKDAY_BIT_OF_MONDAY = 1
+
+
+def weekday_mask(days: Iterable[int]) -> int:
+    """Máscara ``weekday`` a partir de días 0 = lunes … 6 = domingo (``datetime.weekday()``)."""
+    mask = 0
+    for d in days:
+        d = int(d)
+        if not 0 <= d <= 6:
+            raise ValueError(f"día de la semana fuera de rango: {d}")
+        mask |= 1 << ((d + WEEKDAY_BIT_OF_MONDAY) % 7)
+    return mask
 
 # faultCode que no son fallos: limpiando, reanudando, yendo a la base, en la base, empezando.
 NORMAL_FAULT_CODES = frozenset({0, 2102, 2104, 2105, 2110})

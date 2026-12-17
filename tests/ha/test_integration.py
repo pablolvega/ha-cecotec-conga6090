@@ -80,7 +80,7 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
         "calendar", "get_events", {"entity_id": calendar, "start_date_time": now.isoformat(),
                                    "end_date_time": (now + timedelta(days=7)).isoformat()},
         blocking=True, return_response=True)
-    assert len(events[calendar]["events"]) == 3  # lunes, miércoles y viernes
+    assert len(events[calendar]["events"]) == 3  # lunes, miércoles y viernes (weekday 0b0101010)
     assert events[calendar]["events"][0]["summary"] == "Mañanas: Salón"
     problem = _entity(hass, "binary_sensor", "problem")
     assert hass.states.get(problem).state == "off"
@@ -186,3 +186,62 @@ def _check_card_attributes(attrs, png: bytes) -> None:  # noqa: ANN001
     rooms = attrs["rooms"]
     assert {k: r["name"] for k, r in rooms.items()} == {"10": "Salón", "11": "Cocina"}
     assert len(rooms["10"]["outline"]) == 4 and (rooms["10"]["x"], rooms["10"]["y"]) == (-400, 0)
+
+
+async def test_plans_and_room_names(hass: HomeAssistant, enable_custom_integrations,  # noqa: ANN001
+                                    cloud: FakeCloud) -> None:
+    await _setup(hass)
+    vacuum = _entity(hass, "vacuum", "vacuum")
+
+    # Interruptor por programación
+    manana = _entity(hass, "switch", "plan_5001")
+    apagado = _entity(hass, "switch", "plan_5002")
+    assert hass.states.get(manana).state == "on" and hass.states.get(apagado).state == "off"
+    assert hass.states.get(manana).attributes["dias"] == ["lunes", "miércoles", "viernes"]
+    await hass.services.async_call("switch", "turn_off", {"entity_id": manana}, blocking=True)
+    sent = [c for c in cloud.commands if c["control"] == "setOrder6090"][-1]["order"]
+    assert sent["orderid"] == 5001 and sent["enable"] == 0
+    assert hass.states.get(manana).state == "off"
+
+    # Crear una programación desde HA: martes y jueves a las 21:30 en la cocina
+    await hass.services.async_call(DOMAIN, "save_plan", {
+        "entity_id": vacuum, "name": "Noches", "time": "21:30:00", "days": ["tuesday", "thursday"],
+        "rooms": ["Cocina"], "water_level": "0"}, blocking=True)
+    sent = [c for c in cloud.commands if c["control"] == "setOrder6090"][-1]["order"]
+    assert (sent["weekday"], sent["day_time"], sent["order_name"]) == (20, 1290, "Noches")
+    assert [(r["room_id"], r["waterlevel"]) for r in sent["roomPer"]] == [(11, 0)]
+    await hass.async_block_till_done()
+    new_switch = _entity(hass, "switch", f"plan_{sent['orderid']}")
+    assert hass.states.get(new_switch).state == "on"
+    assert hass.states.get(_entity(hass, "sensor", "plans")).state == "1"  # Mañanas quedó apagada
+
+    # Cambiarla (mismo id) y borrarla
+    await hass.services.async_call(DOMAIN, "save_plan", {
+        "entity_id": vacuum, "plan": "Noches", "name": "Noches", "time": "22:00", "days": ["friday"]},
+        blocking=True)
+    edited = [c for c in cloud.commands if c["control"] == "setOrder6090"][-1]["order"]
+    assert edited["orderid"] == sent["orderid"] and edited["weekday"] == 1 << 5
+    assert [r["room_id"] for r in edited["roomPer"]] == [10, 11]  # sin estancias = toda la casa
+    await hass.services.async_call(DOMAIN, "delete_plan", {"entity_id": vacuum, "plan": "Noches"},
+                                   blocking=True)
+    assert cloud.commands[-2] == {"control": "deleteOrder6090", "orderid": sent["orderid"]}
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{ROBOT_ID}_plan_{sent['orderid']}") is None
+
+    from homeassistant.exceptions import ServiceValidationError
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "delete_plan", {"entity_id": vacuum, "plan": "No existe"},
+                                       blocking=True)
+
+    # Cambiar el nombre de una estancia: campo de texto y acción
+    cocina = _entity(hass, "text", "room_name_11")
+    assert hass.states.get(cocina).state == "Cocina"
+    await hass.services.async_call("text", "set_value", {"entity_id": cocina, "value": "Office"}, blocking=True)
+    sent = [c for c in cloud.commands if c["control"] == "setPlanData6090"][-1]
+    assert [(r["roomID"], r["roomName"]) for r in sent["roomInfo"]] == [(10, "Salón"), (11, "Office")]
+    assert hass.states.get(cocina).state == "Office"
+    assert hass.states.get(vacuum).attributes["rooms"][11] == "Office"
+    await hass.services.async_call(DOMAIN, "rename_room", {"entity_id": vacuum, "room": "salón", "name": "Comedor"},
+                                   blocking=True)
+    assert hass.states.get(_entity(hass, "text", "room_name_10")).state == "Comedor"

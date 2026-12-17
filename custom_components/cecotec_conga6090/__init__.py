@@ -13,6 +13,7 @@ from .coordinator import CongaConfigEntry, CongaCoordinator
 
 PLATFORMS: list[Platform] = [
     Platform.VACUUM, Platform.SENSOR, Platform.BUTTON, Platform.IMAGE, Platform.BINARY_SENSOR, Platform.CALENDAR,
+    Platform.SWITCH, Platform.TEXT,
 ]
 
 

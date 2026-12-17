@@ -114,16 +114,22 @@ y reinicia.
 | `sensor.<robot>_proximo_plan` | Cuándo empieza la próxima limpieza programada |
 | `calendar.<robot>_planes` | Las programaciones en el calendario de HA |
 | `binary_sensor.<robot>_problema` | Encendido si el robot informa de un código que no es de funcionamiento normal (atributo `codigo`) |
+| `switch.<robot>_plan_<nombre>` | Uno por programación: activarla o desactivarla (aparecen y desaparecen solos) |
+| `text.<robot>_nombre_de_<estancia>` | Uno por estancia: escribir un nombre nuevo lo cambia en el robot (y en la app) |
 
 Funcionamiento:
 
 - **Estado:** se consulta cada 60 s (configurable entre 30 y 60 s en *Configurar*). Además,
   los cambios que avisa el robot llegan al momento, sin consultar.
 - **Mapa:** se pide al arrancar, al terminar cada limpieza y, como mucho, cada hora.
-- **Programaciones:** se leen al arrancar y, como mucho, una vez por hora (`getOrder6090`).
-  Son de solo lectura: crearlas o cambiarlas (`setOrder6090`) no está verificado. Ojo: qué
-  día es cada bit de `weekday` está pendiente de confirmar (se supone bit 0 = lunes).
   Mientras limpia, el robot lo envía solo cada ~10 s.
+- **Programaciones:** se leen al arrancar, tras cada cambio hecho desde HA y, como mucho, una
+  vez por hora (`getOrder6090`). Desde la 0.1.4 se pueden crear, cambiar, activar y borrar
+  (ver abajo). Si las cambias en la app, HA lo verá en la siguiente lectura (o con
+  **Actualizar mapa**/recargar la integración).
+- **Nombre de las estancias:** se cambian con las entidades `text` o la acción `rename_room`.
+  Por seguridad, si el mapa tiene paredes virtuales o zonas prohibidas, se rechaza (hay que
+  hacerlo desde la app): reenviarlas no está verificado y se podrían borrar.
 - **Mapa y estancias de respaldo:** se guarda siempre el último mapa válido y la última
   lista de estancias, también tras reiniciar HA. Un mapa vacío o un error nunca los sustituye.
 - **Varias estancias a la vez**, desde una automatización:
@@ -136,6 +142,36 @@ Funcionamiento:
     command: clean_rooms
     params:
       rooms: ["Habitación1", 13]
+  ```
+
+- **Programaciones desde HA** (acciones de la integración, con el aspirador como destino):
+
+  ```yaml
+  # Crear (o, con "plan", reemplazar una existente por nombre o id)
+  action: cecotec_conga6090.save_plan
+  target:
+    entity_id: vacuum.conga_6090
+  data:
+    name: Noches
+    time: "21:30:00"
+    days: [tuesday, thursday]
+    rooms: ["Cocina", 13]      # sin "rooms" = toda la casa
+    wind_power: 2              # opcionales; sin ellos, los de cada estancia
+    water_level: 10            # 0 sin fregar, 10–13
+    twice_clean: false
+  ---
+  action: cecotec_conga6090.delete_plan
+  target:
+    entity_id: vacuum.conga_6090
+  data:
+    plan: Noches
+  ---
+  action: cecotec_conga6090.rename_room
+  target:
+    entity_id: vacuum.conga_6090
+  data:
+    room: Habitación1
+    name: Salón
   ```
 
 ### El mapa en un panel

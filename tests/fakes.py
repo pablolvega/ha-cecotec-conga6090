@@ -58,7 +58,8 @@ def _chain(room_id: int, pts: list[tuple[int, int]]) -> bytes:
 
 
 def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
-                   marks: dict[tuple[int, int], int] | None = None) -> bytes:
+                   marks: dict[tuple[int, int], int] | None = None,
+                   names: dict[int, str] | None = None, walls: bool = False) -> bytes:
     """Mapa 40x40: pared alrededor, estancia 10 a la izquierda, 11 a la derecha (limpiada).
 
     ``marks`` cambia celdas concretas (x, y) de la rejilla, para comprobar dónde caen al dibujar.
@@ -72,8 +73,11 @@ def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
         grid[y * size + x] = value
     head = (f_int(1, map_id) + f_int(2, size) + f_int(3, size) + f_float(4, -1.0) + f_float(5, -1.0)
             + f_float(6, 1.0) + f_float(7, 1.0) + f_float(8, 0.05))
-    room10 = f_int(1, 10) + f_bytes(2, "Salón".encode()) + f_bytes(8, f_float(1, -0.4) + f_float(2, 0.0))
-    room11 = f_int(1, 11) + f_bytes(2, "Cocina".encode()) + f_bytes(8, f_float(1, 0.4) + f_float(2, 0.0))
+    names = {10: "Salón", 11: "Cocina", **(names or {})}
+    room10 = f_int(1, 10) + f_bytes(2, names[10].encode()) + f_bytes(8, f_float(1, -0.4) + f_float(2, 0.0))
+    room11 = f_int(1, 11) + f_bytes(2, names[11].encode()) + f_bytes(8, f_float(1, 0.4) + f_float(2, 0.0))
+    house = f_int(1, 7) + f_bytes(2, b"Casa") + f_bytes(5, f_int(1, map_id) + f_bytes(2, b"Casa"))
+    wall = f_bytes(9, f_int(2, 1) + f_bytes(4, f_float(1, 0.0) + f_float(2, 0.0))) if walls else b""
     charger = f_float(1, 0.0) + f_float(2, -0.6) + f_float(3, 0.0)
     pose = f_int(1, 1) + f_int(2, 1) + f_float(3, 0.2) + f_float(4, 0.2) + f_float(5, 1.0)
     path = f_int(1, 1) + b"".join(
@@ -81,7 +85,8 @@ def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
     return (f_int(1, 0 if live else 3) + f_bytes(3, head) + f_bytes(4, f_bytes(1, bytes(grid)))
             + f_bytes(6, path) + f_bytes(7, charger) + f_bytes(8, pose)
             + f_bytes(12, room10) + f_bytes(12, room11)
-            + f_bytes(14, _chain(10, rect_chain(6, 6, 19, 33))) + f_bytes(14, _chain(11, rect_chain(20, 6, 33, 33))))
+            + f_bytes(14, _chain(10, rect_chain(6, 6, 19, 33))) + f_bytes(14, _chain(11, rect_chain(20, 6, 33, 33)))
+            + f_bytes(17, house) + wall)
 
 
 def frame(ftype: int, payload: bytes, robot_id: int = ROBOT_ID, seq: int = 1) -> bytes:
@@ -123,6 +128,15 @@ class FakeCloud:
         self.valid_tokens = {TOKEN}
         self.connections = 0
         self.send_empty_map = False
+        self.room_names: dict[int, str] = {}
+        self.map_walls = False
+        self.orders: list[dict[str, Any]] = [
+            {"orderid": 5001, "order_name": "Mañanas", "enable": 1, "repeat": 1, "weekday": 0b0101010,
+             "day_time": 9 * 60 + 15, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": [
+                 {"room_id": 10, "room_name": "Salón", "windpower": 1, "waterlevel": 20, "twiceclean": 1,
+                  "carpet": 0, "cleanmode": 0, "room_type": 0}]},
+            {"orderid": 5002, "order_name": "Apagado", "enable": 0, "repeat": 1, "weekday": 0b1111111,
+             "day_time": 20 * 60, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": []}]
         self.sockets: list[web.WebSocketResponse] = []
         self.app = web.Application()
         self.app.router.add_get("/", self.handler)
@@ -221,18 +235,22 @@ class FakeCloud:
                 await ws.send_bytes(frame(1, zlib.compress(b"")))
             else:
                 await ws.send_bytes(pose_frame(0.1, 0.2, 0.3))
-                await ws.send_bytes(live_map_frame())
+                await ws.send_bytes(live_map_frame(names=self.room_names, walls=self.map_walls))
         elif control == "getMapAll":
             await push({"result": 0, "control": "getMapAll"})
             await ws.send_bytes(saved_maps_frame())
         elif control == "getOrder6090":
-            await push({"control": "getOrder6090", "orders": [
-                {"orderid": 5001, "order_name": "Mañanas", "enable": 1, "repeat": 1, "weekday": 0b0010101,
-                 "day_time": 9 * 60 + 15, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": [
-                     {"room_id": 10, "room_name": "Salón", "windpower": 1, "waterlevel": 20, "twiceclean": 1,
-                      "carpet": 0, "cleanmode": 0, "room_type": 0}]},
-                {"orderid": 5002, "order_name": "Apagado", "enable": 0, "repeat": 1, "weekday": 0b1111111,
-                 "day_time": 20 * 60, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": []}]})
+            await push({"control": "getOrder6090", "orders": self.orders})
+        elif control == "setOrder6090":
+            order = data["order"]
+            self.orders = [o for o in self.orders if o["orderid"] != order["orderid"]] + [order]
+            await push({"result": 0, "control": control})
+        elif control == "deleteOrder6090":
+            self.orders = [o for o in self.orders if o["orderid"] != data["orderid"]]
+            await push({"result": 0, "control": control})
+        elif control == "setPlanData6090":
+            self.room_names.update({r["roomID"]: r["roomName"] for r in data["roomInfo"]})
+            await push({"result": 0, "control": control})
         elif control == "set_mode":
             await push({"result": 0, "control": "set_mode", "value": data["value"], "ctrltype": 1})
         else:

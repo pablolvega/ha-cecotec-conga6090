@@ -30,3 +30,12 @@ COMMAND_REFRESH_MAP: Final = "refresh_map"
 
 # Programaciones del robot: se leen al arrancar y, como mucho, una vez por hora.
 PLANS_REFRESH = timedelta(hours=1)
+
+SERVICE_SAVE_PLAN: Final = "save_plan"
+SERVICE_DELETE_PLAN: Final = "delete_plan"
+SERVICE_RENAME_ROOM: Final = "rename_room"
+
+# Días como en datetime.weekday(): el índice es el número de día (0 = lunes).
+WEEKDAYS: Final = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+# Nivel de agua por estancia: 0 = sin fregar; 10–13 de menos a más (la app usa 10 y 13).
+WATER_LEVELS: Final = [0, 10, 11, 12, 13]

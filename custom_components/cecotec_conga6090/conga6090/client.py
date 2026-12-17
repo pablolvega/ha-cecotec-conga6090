@@ -38,7 +38,7 @@ from .exceptions import (
     CongaTimeoutError,
 )
 from .mapdata import FRAME_LIVE_MAP, FRAME_POSE, FRAME_SAVED_MAPS, Frame, Pose, RobotMap, Room, parse_frame
-from .models import CleaningPlan, CleaningRecord, Device, RobotStatus
+from .models import CleaningPlan, CleaningRecord, Device, RobotStatus, weekday_mask
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -589,10 +589,91 @@ class CongaClient:
         return self._room_prefs.get(robot_id, {})
 
     async def get_plans(self, robot_id: int) -> list[CleaningPlan]:
-        """Programaciones del robot (``getOrder6090``). Solo lectura: crear o cambiar planes
-        (``setOrder6090``) no está verificado todavía."""
+        """Programaciones del robot (``getOrder6090``, API.md §7.2)."""
         await self.send_to_robot(robot_id, "getOrder6090", dict(const.DEVICE_CTRL_BASE))
         return self.plans.get(robot_id, [])
+
+    async def _plan(self, robot_id: int, plan_id: int) -> CleaningPlan:
+        plans = self.plans.get(robot_id)
+        if plans is None:
+            plans = await self.get_plans(robot_id)
+        plan = next((p for p in plans if p.plan_id == int(plan_id)), None)
+        if plan is None:
+            valid = ", ".join(f"{p.plan_id} ({p.name})" for p in plans) or "ninguna"
+            raise CongaError(f"programación desconocida: {plan_id}. Existentes: {valid}")
+        return plan
+
+    async def save_plan(self, robot_id: int, *, name: str, minute_of_day: int, days: Iterable[int],
+                        room_ids: Iterable[int] | None = None, plan_id: int | None = None,
+                        enabled: bool = True, repeat: bool = True, wind_power: int | None = None,
+                        water_level: int | None = None, twice_clean: bool | None = None,
+                        ) -> list[CleaningPlan]:
+        """Crea (``plan_id`` None) o reemplaza una programación con ``setOrder6090`` (API.md §7.3).
+
+        ``days``: 0 = lunes … 6 = domingo. ``room_ids`` None = todas las estancias del mapa.
+        Devuelve las programaciones releídas del robot.
+        """
+        robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
+        rooms = robot_map.rooms
+        by_id = {r.room_id: r for r in rooms}
+        if room_ids is None:
+            selected = rooms
+        else:
+            ids = [int(i) for i in room_ids]
+            unknown = [i for i in ids if i not in by_id]
+            if unknown:
+                valid = ", ".join(f"{r.room_id} ({r.name})" for r in rooms)
+                raise CongaError(f"estancias desconocidas: {unknown}. Válidas: {valid}")
+            selected = [by_id[i] for i in dict.fromkeys(ids)]
+        if not selected:
+            raise CongaError("la programación necesita al menos una estancia")
+        mask = weekday_mask(days)
+        if repeat and not mask:
+            raise CongaError("una programación que se repite necesita al menos un día")
+        if not 0 <= int(minute_of_day) < 24 * 60:
+            raise CongaError(f"hora fuera de rango: {minute_of_day} min")
+        try:
+            prefs = await self.get_room_preferences(robot_id)
+        except CongaError:
+            prefs = {}
+        order = build_plan_order(
+            selected, prefs, name=name, minute_of_day=int(minute_of_day), weekday=mask,
+            map_id=int(robot_map.map_id or robot_map.head.get("mapHeadId") or 0),
+            plan_id=int(plan_id) if plan_id is not None else int(time.time()),
+            enabled=enabled, repeat=repeat, wind_power=wind_power, water_level=water_level,
+            twice_clean=twice_clean)
+        await self.send_to_robot(robot_id, "setOrder6090", {"order": order})
+        return await self.get_plans(robot_id)
+
+    async def set_plan_enabled(self, robot_id: int, plan_id: int, enabled: bool) -> list[CleaningPlan]:
+        """Activa o desactiva una programación: la app reenvía la orden entera con ``enable`` cambiado."""
+        plan = await self._plan(robot_id, plan_id)
+        order = {**plan_order_template(), **plan.raw, "enable": int(bool(enabled))}
+        await self.send_to_robot(robot_id, "setOrder6090", {"order": order})
+        return await self.get_plans(robot_id)
+
+    async def delete_plan(self, robot_id: int, plan_id: int) -> list[CleaningPlan]:
+        """Borra una programación (``deleteOrder6090``)."""
+        plan = await self._plan(robot_id, plan_id)
+        await self.send_to_robot(robot_id, "deleteOrder6090", {"orderid": plan.plan_id})
+        return await self.get_plans(robot_id)
+
+    async def rename_room(self, robot_id: int, room_id: int, name: str) -> RobotMap:
+        """Cambia el nombre de una estancia en el robot (``setPlanData6090``, API.md §7.4).
+
+        La app reenvía el plan del mapa entero (estancias y paredes virtuales). Como la conversión
+        de paredes y zonas prohibidas no está verificada, se rechaza si el mapa tiene alguna, para
+        no borrarlas. Devuelve el mapa releído.
+        """
+        name = (name or "").strip()
+        if not name:
+            raise CongaError("el nombre no puede estar vacío")
+        if len(name) > 30:
+            raise CongaError("el nombre no puede tener más de 30 caracteres")
+        robot_map = await self.get_map(robot_id, force=True)
+        payload = build_map_plan(robot_map, {int(room_id): name})
+        await self.send_to_robot(robot_id, "setPlanData6090", payload)
+        return await self.get_map(robot_id, force=True)
 
     async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
                           wind_power: int | None = None, water_level: int | None = None,
@@ -675,6 +756,51 @@ def build_room_clean_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any
         })
     return {"arealist": [], "day_time": 0, "enable": 0, "mapid": 0, "orderid": 0, "repeat": 0,
             "roomPer": room_per, "virwallList": [], "weekday": 0}
+
+
+def plan_order_template() -> dict[str, Any]:
+    """Campos de ``SubscribeTask6090.CleanOrder`` de la app, con sus valores por defecto."""
+    return {"arealist": [], "day_time": 0, "enable": 1, "mapid": 0, "order_name": "", "orderid": 0,
+            "repeat": 1, "roomPer": [], "virwallList": [], "weekday": 0}
+
+
+def build_plan_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any]] | None = None, *,
+                     name: str, minute_of_day: int, weekday: int, map_id: int, plan_id: int,
+                     enabled: bool = True, repeat: bool = True, wind_power: int | None = None,
+                     water_level: int | None = None, twice_clean: bool | None = None) -> dict[str, Any]:
+    """Orden ``setOrder6090`` como la construye la app (``savePlanTime6090``)."""
+    room_per = build_room_clean_order(rooms, prefs, wind_power=wind_power, water_level=water_level,
+                                      twice_clean=twice_clean)["roomPer"]
+    return {**plan_order_template(), "day_time": minute_of_day, "enable": int(bool(enabled)),
+            "mapid": map_id, "order_name": name or "Plan", "orderid": plan_id,
+            "repeat": int(bool(repeat)), "roomPer": room_per, "weekday": weekday}
+
+
+def build_map_plan(robot_map: RobotMap, names: dict[int, str]) -> dict[str, Any]:
+    """Datos de ``setPlanData6090`` (``userSelectMapPlan6090`` de la app) con nombres cambiados."""
+    data = robot_map.data
+    if data.get("virtualWalls") or data.get("areasInfo"):
+        raise CongaError("el mapa tiene paredes virtuales o zonas prohibidas: cambia el nombre desde "
+                         "la app de Cecotec (reenviarlas desde aquí no está verificado)")
+    rooms = [r for r in data.get("roomDataInfo") or [] if "roomId" in r]
+    known = {int(r["roomId"]) for r in rooms}
+    unknown = [i for i in names if i not in known]
+    if unknown:
+        raise CongaError(f"estancias desconocidas: {unknown}")
+    map_id = int(robot_map.head.get("mapHeadId") or robot_map.map_id or 0)
+    map_name = ""
+    for house in data.get("houseInfos") or []:
+        for m in house.get("maps") or []:
+            if int(m.get("mapHeadId") or 0) == map_id:
+                map_name = m.get("mapName") or ""
+    room_info = [{
+        "cleanStatus": int(r.get("cleanState") or 0),
+        "roomID": int(r["roomId"]),
+        "roomMaterialId": int(r.get("meterialId") or 0),
+        "roomName": names.get(int(r["roomId"]), r.get("roomName") or ""),
+        "roomTypeId": int(r.get("roomTypeId") or 0),
+    } for r in rooms]
+    return {"mapName": map_name, "mapid": map_id, "roomInfo": room_info, "virwallList": []}
 
 
 def _parse_id_list(value: Any) -> list[int]:

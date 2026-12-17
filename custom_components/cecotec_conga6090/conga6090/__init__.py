@@ -23,9 +23,17 @@ from .exceptions import (
     CongaTimeoutError,
 )
 from .mapdata import MapView, Pose, RobotMap, Room, card_attributes, parse_frame
-from .models import NORMAL_FAULT_CODES, CleaningPlan, CleaningRecord, Device, PlanRoom, RobotStatus
+from .models import (
+    NORMAL_FAULT_CODES,
+    CleaningPlan,
+    CleaningRecord,
+    Device,
+    PlanRoom,
+    RobotStatus,
+    weekday_mask,
+)
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = [
     "CleaningPlan",
@@ -57,4 +65,5 @@ __all__ = [
     "Room",
     "card_attributes",
     "parse_frame",
+    "weekday_mask",
 ]

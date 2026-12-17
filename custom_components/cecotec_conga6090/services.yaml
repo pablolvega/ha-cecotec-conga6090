@@ -1,0 +1,92 @@
+save_plan:
+  target:
+    entity:
+      integration: cecotec_conga6090
+      domain: vacuum
+  fields:
+    plan:
+      example: "Plan"
+      selector:
+        text:
+    name:
+      required: true
+      example: "Mañanas"
+      selector:
+        text:
+    time:
+      required: true
+      example: "09:15:00"
+      selector:
+        time:
+    days:
+      required: true
+      example: ["tuesday", "thursday"]
+      selector:
+        select:
+          multiple: true
+          translation_key: weekday
+          options:
+            - monday
+            - tuesday
+            - wednesday
+            - thursday
+            - friday
+            - saturday
+            - sunday
+    rooms:
+      example: ["Cocina", 12]
+      selector:
+        object:
+    enabled:
+      default: true
+      selector:
+        boolean:
+    repeat:
+      default: true
+      selector:
+        boolean:
+    wind_power:
+      selector:
+        number:
+          min: 0
+          max: 3
+          mode: slider
+    water_level:
+      selector:
+        select:
+          options:
+            - "0"
+            - "10"
+            - "11"
+            - "12"
+            - "13"
+    twice_clean:
+      selector:
+        boolean:
+delete_plan:
+  target:
+    entity:
+      integration: cecotec_conga6090
+      domain: vacuum
+  fields:
+    plan:
+      required: true
+      example: "Plan"
+      selector:
+        text:
+rename_room:
+  target:
+    entity:
+      integration: cecotec_conga6090
+      domain: vacuum
+  fields:
+    room:
+      required: true
+      example: "Habitación1"
+      selector:
+        text:
+    name:
+      required: true
+      example: "Salón"
+      selector:
+        text:

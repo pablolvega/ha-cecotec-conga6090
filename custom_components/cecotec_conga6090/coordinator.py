@@ -246,6 +246,15 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
 
     # ------------------------------------------------------------------ acciones
 
+    async def async_plans_action(self, coro: Any) -> None:
+        """Ejecuta una acción de la librería que devuelve las programaciones releídas."""
+        plans = await coro
+        self.async_set_updated_data(replace(self.data, plans=list(plans), plans_updated=dt_util.utcnow()))
+
+    async def async_rename_room(self, room_id: int, name: str) -> None:
+        robot_map = await self.client.rename_room(self.robot_id, room_id, name)
+        self.async_set_updated_data(self._with_map(self.data, robot_map))
+
     async def async_refresh_map(self) -> None:
         self._map_due = True
         try:

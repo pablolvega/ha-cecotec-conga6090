@@ -98,6 +98,101 @@
       "plans": {
         "name": "Schedules"
       }
+    },
+    "switch": {
+      "plan": {
+        "name": "Schedule {plan}"
+      }
+    },
+    "text": {
+      "room_name": {
+        "name": "{room} name"
+      }
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      }
+    }
+  },
+  "services": {
+    "save_plan": {
+      "name": "Save schedule",
+      "description": "Creates a schedule on the robot or, if you name an existing one, replaces it.",
+      "fields": {
+        "plan": {
+          "name": "Existing schedule",
+          "description": "Name or id of the schedule to replace. Empty to create a new one."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Schedule name (up to 30 characters)."
+        },
+        "time": {
+          "name": "Time",
+          "description": "Start time."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Weekdays on which it cleans."
+        },
+        "rooms": {
+          "name": "Rooms",
+          "description": "List of room names or ids. Empty for the whole home."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Whether the schedule is switched on."
+        },
+        "repeat": {
+          "name": "Repeat",
+          "description": "Repeat every week; otherwise only the next time."
+        },
+        "wind_power": {
+          "name": "Suction power",
+          "description": "0 to 3. Empty to use each room's setting."
+        },
+        "water_level": {
+          "name": "Water level",
+          "description": "0 no mopping; 10 to 13 from less to more. Empty to use each room's setting."
+        },
+        "twice_clean": {
+          "name": "Double pass",
+          "description": "Clean twice. Empty to use each room's setting."
+        }
+      }
+    },
+    "delete_plan": {
+      "name": "Delete schedule",
+      "description": "Deletes a schedule from the robot.",
+      "fields": {
+        "plan": {
+          "name": "Schedule",
+          "description": "Schedule name or id."
+        }
+      }
+    },
+    "rename_room": {
+      "name": "Rename room",
+      "description": "Renames a room on the robot (also shown in the app).",
+      "fields": {
+        "room": {
+          "name": "Room",
+          "description": "Current room name or id."
+        },
+        "name": {
+          "name": "New name",
+          "description": "Up to 30 characters."
+        }
+      }
     }
   }
 }
