@@ -33,6 +33,7 @@ WORK_MODE_RESUMING = 10
 # set_mode: campo "type"
 MODE_TYPE_CLEAN = 0
 MODE_TYPE_DOCK = 3
+MODE_TYPE_ZONE = 6  # tras set_area (ActivityCleanAreaEdit.startClean)
 # set_mode: campo "value"
 MODE_VALUE_STOP = 0
 MODE_VALUE_START = 1
@@ -54,7 +55,7 @@ DEVICE_CTRL_BASE = {
     "volume": -1,
 }
 
-# Tipo de zona en "arealist" (la app: GlobalRender.getAreaByteInfo)
+# Tipo de zona de set_area (la app: GlobalRender.getAreaByteInfo)
 AREA_TYPE_CLEAN = 200
 AREA_TYPE_CLEAN_TWICE = 201
 

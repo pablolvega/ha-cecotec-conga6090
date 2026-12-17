@@ -258,12 +258,13 @@ def test_clean_zones_payload() -> None:
                 await c.clean_zones(ROBOT_ID, [(0, 0, 1)])
 
     cloud = run(body)
-    plans = [cmd for cmd in cloud.commands if cmd["control"] == "setRoomCleanPlan"]
-    assert len(plans) == 1
-    order = plans[0]["order"]
-    assert order["roomPer"] == []
-    assert order["arealist"] == [{
-        "ID": 1, "Type": 201, "count": 4, "name": "",
-        "PointList": [{"PointX": "-0.5", "PointY": "-0.2"}, {"PointX": "0.5", "PointY": "-0.2"},
-                      {"PointX": "0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "0.4"}],
-        "center": {"PointX": "0.0", "PointY": "0.1"}}]
+    controls = [cmd["control"] for cmd in cloud.commands]
+    assert "setRoomCleanPlan" not in controls
+    area = next(cmd for cmd in cloud.commands if cmd["control"] == "set_area")
+    assert area == {"control": "set_area", "map_head_id": 99, "clean_plan_id": 0, "VirwallCount": 1,
+                    "virwallList": [{
+                        "Count": 4, "ID": 1, "Type": 201,
+                        "PointList": [{"PointX": "-0.5", "PointY": "-0.2"}, {"PointX": "0.5", "PointY": "-0.2"},
+                                      {"PointX": "0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "0.4"}]}]}
+    mode = cloud.commands[controls.index("set_area") + 1]
+    assert (mode["control"], mode["type"], mode["value"]) == ("set_mode", 6, 1)

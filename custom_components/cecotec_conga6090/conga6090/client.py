@@ -751,10 +751,11 @@ class CongaClient:
 
     async def clean_zones(self, robot_id: int, zones: Iterable[Iterable[float]], *,
                           twice_clean: bool = False) -> None:
-        """Limpia una o varias zonas rectangulares (``setRoomCleanPlan`` con ``arealist``).
+        """Limpia una o varias zonas rectangulares, como la pantalla de zonas de la app.
 
-        Cada zona es ``(x1, y1, x2, y2)`` en metros del mapa (dos esquinas opuestas).
-        La app manda así las zonas de sus programaciones (API.md §7.6).
+        Cada zona es ``(x1, y1, x2, y2)`` en metros del mapa (dos esquinas opuestas). Primero se
+        guardan en el robot con ``set_area`` y luego se arranca con ``set_mode`` tipo 6
+        (API.md §7.6).
         """
         areas = []
         for i, zone in enumerate(zones, start=1):
@@ -768,8 +769,12 @@ class CongaClient:
             areas.append(build_zone_area(i, (x1, y1, x2, y2), twice_clean=twice_clean))
         if not areas:
             raise CongaError("no hay zonas que limpiar")
-        order = {**build_room_clean_order([]), "arealist": areas}
-        await self.send_to_robot(robot_id, "setRoomCleanPlan", {"order": order})
+        robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
+        await self.send_to_robot(robot_id, "set_area", {
+            "map_head_id": _map_head_id(robot_map), "clean_plan_id": 0,
+            "VirwallCount": len(areas), "virwallList": areas,
+        })
+        await self.set_mode(robot_id, const.MODE_TYPE_ZONE, const.MODE_VALUE_START)
 
     async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
                           wind_power: int | None = None, water_level: int | None = None,
@@ -856,16 +861,12 @@ def build_room_clean_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any
 
 def build_zone_area(area_id: int, zone: tuple[float, float, float, float], *,
                     twice_clean: bool = False) -> dict[str, Any]:
-    """Zona de ``arealist`` como la arma la app (``CleanOrder.Area``): esquinas en metros, en texto."""
+    """Zona de ``set_area`` como la arma la app (``WallAndAreaListBean``): esquinas en metros, en texto."""
     x1, y1, x2, y2 = zone
     corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
-
-    def point(x: float, y: float) -> dict[str, str]:
-        return {"PointX": str(round(x, 3)), "PointY": str(round(y, 3))}
-
-    return {"ID": area_id, "PointList": [point(x, y) for x, y in corners],
-            "Type": const.AREA_TYPE_CLEAN_TWICE if twice_clean else const.AREA_TYPE_CLEAN,
-            "center": point((x1 + x2) / 2, (y1 + y2) / 2), "count": len(corners), "name": ""}
+    return {"Count": len(corners), "ID": area_id,
+            "PointList": [{"PointX": str(round(x, 3)), "PointY": str(round(y, 3))} for x, y in corners],
+            "Type": const.AREA_TYPE_CLEAN_TWICE if twice_clean else const.AREA_TYPE_CLEAN}
 
 
 def _map_head_id(robot_map: RobotMap) -> int:
