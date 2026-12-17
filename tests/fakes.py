@@ -46,13 +46,30 @@ def f_bytes(num: int, b: bytes) -> bytes:
     return _varint(num << 3 | 2) + _varint(len(b)) + b
 
 
-def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True) -> bytes:
-    """Mapa 40x40: pared alrededor, estancia 10 a la izquierda, 11 a la derecha (limpiada)."""
+def rect_chain(x0: int, y0: int, x1: int, y1: int) -> list[tuple[int, int]]:
+    """Celdas del borde de un rectángulo (incluido), en orden, como ``roomChain``."""
+    pts = [(x, y0) for x in range(x0, x1 + 1)] + [(x1, y) for y in range(y0 + 1, y1 + 1)]
+    pts += [(x, y1) for x in range(x1 - 1, x0 - 1, -1)] + [(x0, y) for y in range(y1 - 1, y0, -1)]
+    return pts
+
+
+def _chain(room_id: int, pts: list[tuple[int, int]]) -> bytes:
+    return f_int(1, room_id) + b"".join(f_bytes(2, f_int(1, x) + f_int(2, y) + f_int(3, -1)) for x, y in pts)
+
+
+def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
+                   marks: dict[tuple[int, int], int] | None = None) -> bytes:
+    """Mapa 40x40: pared alrededor, estancia 10 a la izquierda, 11 a la derecha (limpiada).
+
+    ``marks`` cambia celdas concretas (x, y) de la rejilla, para comprobar dónde caen al dibujar.
+    """
     grid = bytearray(size * size)
     for y in range(5, 35):
         for x in range(5, 35):
             edge = x in (5, 34) or y in (5, 34)
             grid[y * size + x] = 255 if edge else (10 if x < 20 else 61)
+    for (x, y), value in (marks or {}).items():
+        grid[y * size + x] = value
     head = (f_int(1, map_id) + f_int(2, size) + f_int(3, size) + f_float(4, -1.0) + f_float(5, -1.0)
             + f_float(6, 1.0) + f_float(7, 1.0) + f_float(8, 0.05))
     room10 = f_int(1, 10) + f_bytes(2, "Salón".encode()) + f_bytes(8, f_float(1, -0.4) + f_float(2, 0.0))
@@ -63,7 +80,8 @@ def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True) -> bytes
         f_bytes(2, f_int(1, 1) + f_float(2, x / 10) + f_float(3, -0.5 + x / 20)) for x in range(-5, 6))
     return (f_int(1, 0 if live else 3) + f_bytes(3, head) + f_bytes(4, f_bytes(1, bytes(grid)))
             + f_bytes(6, path) + f_bytes(7, charger) + f_bytes(8, pose)
-            + f_bytes(12, room10) + f_bytes(12, room11))
+            + f_bytes(12, room10) + f_bytes(12, room11)
+            + f_bytes(14, _chain(10, rect_chain(6, 6, 19, 33))) + f_bytes(14, _chain(11, rect_chain(20, 6, 33, 33))))
 
 
 def frame(ftype: int, payload: bytes, robot_id: int = ROBOT_ID, seq: int = 1) -> bytes:

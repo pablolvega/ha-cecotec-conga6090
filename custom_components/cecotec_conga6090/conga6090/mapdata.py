@@ -36,6 +36,10 @@ CELL_WALL = 255
 ROOM_MIN, ROOM_MAX = 10, 49
 CLEANED_OFFSET = 50  # 60–99 = estancia (valor-50) ya limpiada
 
+# Dibujo por defecto: 4 px por celda y 8 celdas de margen alrededor del contenido
+DEFAULT_SCALE = 4
+DEFAULT_MARGIN = 8
+
 # ---------------------------------------------------------------- protobuf mínimo
 
 # número de campo -> (nombre, tipo, repetido). Tipos: int, float, str, bytes o nombre de mensaje.
@@ -244,10 +248,143 @@ class RobotMap:
         return self.head.get("minX", 0.0) + cx * res, self.head.get("minY", 0.0) + cy * res
 
     # -- dibujo
-    def render_png(self, *, scale: int = 4, pose: Pose | None = None, crop: bool = True,
-                   margin: int = 8) -> bytes:
+    def view(self, *, scale: int = DEFAULT_SCALE, crop: bool = True, margin: int = DEFAULT_MARGIN) -> MapView:
+        """Geometría del PNG que dibuja ``render_png`` con los mismos parámetros."""
+        return MapView.for_map(self, scale=scale, crop=crop, margin=margin)
+
+    def render_png(self, *, scale: int = DEFAULT_SCALE, pose: Pose | None = None, crop: bool = True,
+                   margin: int = DEFAULT_MARGIN) -> bytes:
         """Dibuja el mapa y devuelve un PNG. Necesita Pillow."""
         return render_png(self, scale=scale, pose=pose, crop=crop, margin=margin)
+
+    def room_outlines(self, *, tolerance: float = 1.0) -> dict[int, list[tuple[int, int]]]:
+        """Contorno simplificado de cada estancia, en celdas de la rejilla (``roomChain``).
+
+        Los puntos de ``roomChain`` son las celdas del borde de la estancia, en orden y formando
+        un polígono cerrado. Se quitan los puntos que se desvían menos de ``tolerance`` celdas.
+        """
+        out: dict[int, list[tuple[int, int]]] = {}
+        for chain in self.data.get("roomChain", []):
+            pts = [(int(p.get("x", 0)), int(p.get("y", 0))) for p in chain.get("points", [])]
+            if "roomId" in chain and len(pts) >= 3:
+                out[int(chain["roomId"])] = simplify_polygon(pts, tolerance)
+        return out
+
+
+@dataclass(frozen=True)
+class MapView:
+    """Recorte y escala de un PNG del mapa: pasa coordenadas del mundo (m) a píxeles.
+
+    La rejilla se dibuja con el eje Y invertido (fila 0 de la imagen = celda ``sizeY - 1``),
+    recortada a ``box`` (en celdas ya invertidas, fin exclusivo) y ampliada ``scale`` veces.
+    """
+
+    robot_map: RobotMap
+    scale: int
+    box: tuple[int, int, int, int]  # x0, y0, x1, y1
+
+    @classmethod
+    def for_map(cls, m: RobotMap, *, scale: int = DEFAULT_SCALE, crop: bool = True,
+                margin: int = DEFAULT_MARGIN) -> MapView:
+        w, h, grid = m.width, m.height, m.grid
+        box = (0, 0, w, h)
+        if crop and len(grid) == w * h:
+            rows = [y for y in range(h) if grid[y * w:(y + 1) * w].strip(b"\0")]
+            if rows:
+                left = min(w - len(grid[y * w:(y + 1) * w].lstrip(b"\0")) for y in rows)
+                right = max(len(grid[y * w:(y + 1) * w].rstrip(b"\0")) for y in rows)
+                top, bottom = h - 1 - max(rows), h - min(rows)
+                box = (max(0, left - margin), max(0, top - margin),
+                       min(w, right + margin), min(h, bottom + margin))
+        return cls(m, scale, box)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        """Tamaño del PNG en píxeles."""
+        x0, y0, x1, y1 = self.box
+        return (x1 - x0) * self.scale, (y1 - y0) * self.scale
+
+    def cell_to_pixel(self, cx: float, cy: float) -> tuple[float, float]:
+        """Coordenada continua de la rejilla (celda ``i`` ocupa ``[i, i+1)``) a píxel."""
+        x0, y0 = self.box[0], self.box[1]
+        return (cx - x0) * self.scale, (self.robot_map.height - cy - y0) * self.scale
+
+    def world_to_pixel(self, x: float, y: float) -> tuple[float, float]:
+        return self.cell_to_pixel(*self.robot_map.world_to_cell(x, y))
+
+    def pixel_to_world(self, px: float, py: float) -> tuple[float, float]:
+        x0, y0 = self.box[0], self.box[1]
+        cx = px / self.scale + x0
+        cy = self.robot_map.height - y0 - py / self.scale
+        return self.robot_map.cell_to_world(cx, cy)
+
+
+def simplify_polygon(points: list[tuple[int, int]], tolerance: float) -> list[tuple[int, int]]:
+    """Ramer-Douglas-Peucker sobre un polígono cerrado (sin repetir el primer punto al final)."""
+    if len(points) < 4 or tolerance <= 0:
+        return list(points)
+    first = points[0]
+    far = max(range(len(points)), key=lambda i: (points[i][0] - first[0]) ** 2 + (points[i][1] - first[1]) ** 2)
+    if far == 0:
+        return [first]
+    a = _rdp(points[:far + 1], tolerance)
+    b = _rdp(points[far:] + [first], tolerance)
+    return a[:-1] + b[:-1]
+
+
+def _rdp(points: list[tuple[int, int]], tolerance: float) -> list[tuple[int, int]]:
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        i, j = stack.pop()
+        (ax, ay), (bx, by) = points[i], points[j]
+        dx, dy = bx - ax, by - ay
+        norm = (dx * dx + dy * dy) ** 0.5
+        best, idx = 0.0, -1
+        for k in range(i + 1, j):
+            px, py = points[k]
+            d = abs(dy * (px - ax) - dx * (py - ay)) / norm if norm else ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+            if d > best:
+                best, idx = d, k
+        if idx >= 0 and best > tolerance:
+            keep[idx] = True
+            stack += [(i, idx), (idx, j)]
+    return [p for p, k in zip(points, keep) if k]
+
+
+def card_attributes(m: RobotMap, *, scale: int = DEFAULT_SCALE, crop: bool = True, margin: int = DEFAULT_MARGIN,
+                    names: dict[int, str] | None = None) -> dict[str, Any]:
+    """Atributos para la tarjeta «Xiaomi Vacuum Map Card» (``map_source: camera: image.…``).
+
+    Coordenadas del robot («vacuum» en la tarjeta) en milímetros del mundo, eje Y hacia arriba.
+    ``calibration_points`` empareja tres puntos con su píxel en el PNG de ``render_png`` con los
+    mismos parámetros. ``rooms`` es el formato del «Xiaomi Cloud Map Extractor»: por id, nombre,
+    contorno y posición de la etiqueta.
+    """
+    view = m.view(scale=scale, crop=crop, margin=margin)
+    width, height = view.size
+    calibration = []
+    for px, py in ((0, 0), (width, 0), (0, height)):
+        wx, wy = view.pixel_to_world(px, py)
+        vx, vy = round(wx * 1000), round(wy * 1000)
+        mx, my = view.world_to_pixel(vx / 1000, vy / 1000)
+        calibration.append({"vacuum": {"x": vx, "y": vy}, "map": {"x": round(mx, 2) + 0.0, "y": round(my, 2) + 0.0}})
+
+    def cell_mm(cx: float, cy: float) -> list[int]:
+        wx, wy = m.cell_to_world(cx + 0.5, cy + 0.5)  # centro de la celda
+        return [round(wx * 1000), round(wy * 1000)]
+
+    labels = {r.room_id: r for r in m.rooms}
+    rooms: dict[str, dict[str, Any]] = {}
+    for room_id, outline in sorted(m.room_outlines().items()):
+        room = labels.get(room_id)
+        name = (names or {}).get(room_id) or (room.name if room else f"Estancia {room_id}")
+        entry: dict[str, Any] = {"name": name, "outline": [cell_mm(x, y) for x, y in outline]}
+        if room and room.label_x is not None and room.label_y is not None:
+            entry["x"], entry["y"] = round(room.label_x * 1000), round(room.label_y * 1000)
+        rooms[str(room_id)] = entry
+    return {"calibration_points": calibration, "rooms": rooms}
 
 
 @dataclass(frozen=True)
@@ -335,8 +472,8 @@ def _font(size: int):
         return ImageFont.load_default()
 
 
-def render_png(m: RobotMap, *, scale: int = 4, pose: Pose | None = None, crop: bool = True,
-               margin: int = 8) -> bytes:
+def render_png(m: RobotMap, *, scale: int = DEFAULT_SCALE, pose: Pose | None = None, crop: bool = True,
+               margin: int = DEFAULT_MARGIN) -> bytes:
     from PIL import Image, ImageDraw
 
     w, h, grid = m.width, m.height, m.grid
@@ -348,21 +485,13 @@ def render_png(m: RobotMap, *, scale: int = 4, pose: Pose | None = None, crop: b
     rgba = img.convert("RGBA")
     rgba.putalpha(mask)
     rgba = rgba.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-    mask = mask.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
 
-    x0, y0 = 0, 0
-    if crop:
-        box = mask.getbbox()
-        if box:
-            x0, y0 = max(0, box[0] - margin), max(0, box[1] - margin)
-            x1, y1 = min(w, box[2] + margin), min(h, box[3] + margin)
-            rgba = rgba.crop((x0, y0, x1, y1))
-    rgba = rgba.resize((rgba.width * scale, rgba.height * scale), Image.Resampling.NEAREST)
+    view = m.view(scale=scale, crop=crop, margin=margin)
+    if view.box != (0, 0, w, h):
+        rgba = rgba.crop(view.box)
+    rgba = rgba.resize(view.size, Image.Resampling.NEAREST)
     d = ImageDraw.Draw(rgba)
-
-    def to_px(x: float, y: float) -> tuple[float, float]:
-        cx, cy = m.world_to_cell(x, y)
-        return (cx - x0) * scale, (h - cy - y0) * scale
+    to_px = view.world_to_pixel
 
     path = m.path
     if len(path) > 1:

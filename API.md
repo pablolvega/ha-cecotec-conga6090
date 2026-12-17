@@ -396,7 +396,8 @@ message RobotMap {
   repeated DeviceNavigationPointDataInfo navigationPoints = 11;
   repeated RoomDataInfo roomDataInfo = 12;      // ESTANCIAS
   DeviceRoomMatrix roomMatrix = 13;
-  repeated DeviceRoomChainDataInfo roomChain = 14; // contorno de cada estancia
+  repeated DeviceRoomChainDataInfo roomChain = 14; // contorno de cada estancia: x, y = celda de la
+                                                   // rejilla (no metros), en orden y cerrado; value = estancia vecina o -1
   repeated ObjectDataInfo objects = 15;
   repeated FurnitureDataInfo furnitureInfo = 16;
   repeated HouseInfo houseInfos = 17;   // id, name, curMapCount, maxMapSize, maps

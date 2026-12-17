@@ -103,6 +103,7 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
 
     img = await async_get_image(hass, image)
     assert img.content[:8] == b"\x89PNG\r\n\x1a\n"
+    _check_card_attributes(hass.states.get(image).attributes, img.content)
 
     # Al descargar se guarda la caché; al recargar con el robot mandando mapas vacíos,
     # el mapa y los botones de estancias siguen ahí.
@@ -120,3 +121,37 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
     assert cloud.logins["token"] >= 1
     assert await hass.config_entries.async_unload(entry_id)
     await hass.async_block_till_done()
+
+
+def _check_card_attributes(attrs, png: bytes) -> None:  # noqa: ANN001
+    """La calibración lleva un punto del mundo (mm) al píxel correcto del PNG servido."""
+    import io
+
+    from PIL import Image
+
+    points = attrs["calibration_points"]
+    assert len(points) == 3
+    (a, b, c) = points
+    ax, ay = a["vacuum"]["x"], a["vacuum"]["y"]
+    ux, uy = b["vacuum"]["x"] - ax, b["vacuum"]["y"] - ay
+    vx, vy = c["vacuum"]["x"] - ax, c["vacuum"]["y"] - ay
+    det = ux * vy - uy * vx
+
+    def to_px(x: float, y: float) -> tuple[float, float]:
+        s = ((x - ax) * vy - (y - ay) * vx) / det
+        t = (ux * (y - ay) - uy * (x - ax)) / det
+        return tuple(a["map"][k] + s * (b["map"][k] - a["map"][k]) + t * (c["map"][k] - a["map"][k])
+                     for k in ("x", "y"))
+
+    img = Image.open(io.BytesIO(png)).convert("RGBA")
+    assert (b["map"]["x"], c["map"]["y"]) == img.size
+    # Pared exterior del mapa simulado: celda (5, 20) -> (-0,725 m, 0,025 m); suelo en (10, 20)
+    wall = img.getpixel(tuple(int(v) for v in to_px(-725, 25)))
+    floor = img.getpixel(tuple(int(v) for v in to_px(-475, 25)))
+    assert wall[:3] == (60, 64, 72) and floor[:3] != (60, 64, 72) and floor[3] == 255
+    # Una celda fuera de la casa es transparente
+    assert img.getpixel(tuple(int(v) for v in to_px(-775, 25)))[3] == 0
+
+    rooms = attrs["rooms"]
+    assert {k: r["name"] for k, r in rooms.items()} == {"10": "Salón", "11": "Cocina"}
+    assert len(rooms["10"]["outline"]) == 4 and (rooms["10"]["x"], rooms["10"]["y"]) == (-400, 0)

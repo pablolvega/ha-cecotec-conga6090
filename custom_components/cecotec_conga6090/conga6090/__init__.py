@@ -21,10 +21,10 @@ from .exceptions import (
     CongaRobotError,
     CongaTimeoutError,
 )
-from .mapdata import Pose, RobotMap, Room, parse_frame
+from .mapdata import MapView, Pose, RobotMap, Room, card_attributes, parse_frame
 from .models import CleaningRecord, Device, RobotStatus
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "CleaningRecord",
@@ -45,9 +45,11 @@ __all__ = [
     "EVENT_PUSH",
     "EVENT_SAVED_MAPS",
     "EVENT_STATUS",
+    "MapView",
     "Pose",
     "RobotMap",
     "RobotStatus",
     "Room",
+    "card_attributes",
     "parse_frame",
 ]

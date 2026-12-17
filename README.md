@@ -161,6 +161,55 @@ cards:
 
 Los `entity_id` exactos están en **Ajustes → Dispositivos → Conga 6090**.
 
+### Mapa interactivo (Xiaomi Vacuum Map Card)
+
+Desde la 0.1.2, `image.<robot>_mapa` lleva los atributos que usa la tarjeta
+[Xiaomi Vacuum Map Card](https://github.com/PiotrMachowski/lovelace-xiaomi-vacuum-map-card)
+(se instala desde la tienda de integraciones/HACS, sección *Frontend*):
+
+- `calibration_points`: 3 puntos que emparejan coordenadas del robot con píxeles del PNG.
+  Las coordenadas del robot van en **milímetros** del mapa (eje Y hacia arriba) y se
+  recalculan cada vez que cambia el mapa (el PNG se recorta al contenido).
+- `rooms`: por id de estancia, `name`, `outline` (contorno en mm, sacado de `roomChain` y
+  simplificado) y `x`/`y` de la etiqueta. Es el mismo formato que el «Xiaomi Cloud Map
+  Extractor», así que el botón del editor de la tarjeta que genera la configuración de
+  estancias funciona.
+
+Ninguno de los dos se guarda en el historial.
+
+```yaml
+type: custom:xiaomi-vacuum-map-card
+entity: vacuum.conga_6090
+vacuum_platform: send_command
+map_source:
+  camera: image.conga_6090_mapa
+calibration_source:
+  camera: true
+map_modes:
+  - name: Estancias
+    icon: mdi:floor-plan
+    selection_type: ROOM
+    max_selections: 10
+    repeats_type: NONE
+    service_call_schema:
+      service: vacuum.send_command
+      service_data:
+        command: clean_rooms
+        params:
+          rooms: "[[selection]]"
+      target:
+        entity_id: "[[entity_id]]"
+    predefined_selections:
+      # copia aquí id, outline y label de cada estancia (atributo rooms de la imagen,
+      # o el botón del editor de la tarjeta que los genera)
+      - id: 10
+        outline: [[-1200, 800], [300, 800], [300, -900], [-1200, -900]]
+        label: {text: Salón, x: -400, y: 0, offset_y: 35}
+```
+
+La limpieza de una zona dibujada (rectángulo) no está activada: falta verificar `set_area`
+(ver API.md §5.5).
+
 ## Pruebas
 
 ```powershell
