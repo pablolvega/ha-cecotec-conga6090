@@ -1,0 +1,560 @@
+# API de la Cecotec Conga 6090 (nube 3irobotix)
+
+Documentación obtenida capturando la app oficial **CONGA 6090** (`es.cecotec.s6090`, v1.8.0)
+con mitmproxy (modo WireGuard + APK parcheado con apk-mitm) el 2026-12-17, y leyendo el
+APK descompilado (smali). Robot: modelo `CRL30S` (`projectType` `CECOTECCRL30S-1001`),
+firmware `S3.5.32`.
+
+> **Datos tapados.** Identificadores y secretos aparecen como `<ROBOT_ID>`, `<USER_ID>`,
+> `<MAP_ID>`, `<HOUSE_ID>`, `<EMAIL>`, `<PASSWORD>`, `<JWT>`, `<SN>`, `<MAC>`. Las capturas
+> originales están en `captures/` (fuera de git).
+
+Leyenda de fiabilidad:
+
+- ✅ **Capturado**: visto en el tráfico real.
+- 🔎 **Deducido del APK**: leído en el código de la app, todavía no visto en una captura.
+
+---
+
+## 1. Arquitectura
+
+| Servicio | URL | Uso |
+|---|---|---|
+| Descubrimiento | `https://cecotec-ota.3irobotix.net:8001/service-publish/open/upgrade/try_upgrade` | Devuelve las URL del resto de servicios |
+| **API principal** | `wss://tcp-cecotec.3irobotix.net:9090` | **Todo**: login, robots, estado, comandos, mapa, historial |
+| Imágenes del historial | `http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=…` | PNG de cada limpieza |
+| OTA app/robot | `https://cecotec-ota.3irobotix.net:8001/service-publish/app/get_robot_upgrade` | Actualizaciones (no necesario) |
+
+La app no habla con el robot directamente: **todo pasa por un único WebSocket TLS** contra
+la nube, y la nube reenvía al robot. No hay MQTT, ni AWS IoT, ni TCP propio. La librería
+nativa `libNetworkJni.so` del APK es de una versión antigua del protocolo y esta versión
+no la usa para la nube.
+
+### 1.1 Descubrimiento ✅
+
+```http
+POST https://cecotec-ota.3irobotix.net:8001/service-publish/open/upgrade/try_upgrade
+Content-Type: application/json
+
+{"robotType":"sweeper","factoryId":1003,
+ "packageVersions":[{"packageType":"android","version":10800}],
+ "projectType":"android-es.cecotec.s6090","versionCode":10800,"versionName":"1.8.0"}
+```
+
+```json
+{"code":0,"result":{"targetUrls":[
+  "wss://tcp-cecotec.3irobotix.net:9090",
+  "https://web-cecotec.3irobotix.net:8002",
+  "http://web-eu.3irobotix.net:8006"]}}
+```
+
+Conviene llamarlo al arrancar y usar las URL devueltas, con las de arriba como valor por defecto.
+
+---
+
+## 2. Transporte: el WebSocket ✅
+
+- URL: `wss://tcp-cecotec.3irobotix.net:9090/`, sin cabeceras especiales ni parámetros.
+- Mensajes de **texto** (JSON) y **binarios** (mapa, ver §6).
+- No lleva token en cada mensaje: **la sesión queda autenticada en la conexión** tras el login.
+- Al cerrar el socket se pierde la sesión, y al reconectar hay que volver a hacer login (§3.2).
+
+### 2.1 Petición (cliente → servidor)
+
+```json
+{"traceId":"1797528538749","method":"GET|POST","service":"<ruta>","content":"<cadena>"}
+```
+
+- `traceId`: cadena única por petición. La app usa la hora en milisegundos.
+- `service`: ruta del microservicio, con query string si es GET (ej. `sweeper-report/app/sweeping_info?...`).
+- `content`: **una cadena que contiene JSON** (doble serialización), o `""` en los GET.
+
+### 2.2 Respuesta (servidor → cliente)
+
+```json
+{"code":0,"traceId":"1797528538749","service":"<ruta sin query>","result":<objeto|lista|true>}
+```
+
+`code == 0` significa OK. En la captura las 57 peticiones devolvieron `0`.
+
+### 2.3 Aviso / push (servidor → cliente)
+
+```json
+{"tag":"sweeper-transmit/to_bind","content":{ ... ,"control":"<comando>","did":<ROBOT_ID>}}
+```
+
+Son las respuestas **del robot** a los comandos de `to_bind` (§5) y los avisos de estado espontáneos.
+
+---
+
+## 3. Autenticación
+
+### 3.1 Login con contraseña ✅
+
+```json
+{"traceId":"…","method":"POST","service":"sweeper-app-user/auth/login",
+ "content":"{\"lang\":\"es\",\"password\":\"<PASSWORD>\",\"userId\":0,\"username\":\"<EMAIL>\",\"factoryId\":1003,\"packageVersions\":[{\"packageType\":\"android\",\"version\":10800}],\"projectType\":\"android-es.cecotec.s6090\",\"versionCode\":10800,\"versionName\":\"1.8.0\"}"}
+```
+
+- La **contraseña va en claro** dentro del TLS, sin hash.
+- `username` es el correo de la cuenta Cecotec.
+
+Respuesta:
+
+```json
+{"code":0,"service":"sweeper-app-user/auth/login","result":{
+  "data":{"AUTH":"<JWT>","FACTORY_ID":"1003","USERNAME":"<EMAIL>","CONNECTION_TYPE":"sweeper",
+          "PROJECT_TYPE":"android-es.cecotec.s6090","ROBOT_TYPE":"sweeper","LANG":"es",
+          "BIND_LIST":["<ROBOT_ID>"],"CONTROL_DEVICE":"<ROBOT_ID>"},
+  "clientType":"PHONE","id":"<USER_ID>"}}
+```
+
+- `AUTH` es un JWT con los claims `value`, `version`, `scope` y `timestamp`. **No lleva `exp`**,
+  así que su validez la decide el servidor.
+- `id` es el identificador de usuario, necesario para `lock_device` y `login_token`.
+- `BIND_LIST` / `CONTROL_DEVICE` son los robots vinculados y el seleccionado.
+
+### 3.2 Renovación / reconexión con token ✅
+
+Al reconectar el WebSocket, la app entra con el token, sin contraseña
+(`MasterRequest.loginByToken`). Visto dos veces en la segunda captura:
+
+```json
+{"traceId":"…","method":"POST","service":"sweeper-app-user/auth/login_token",
+ "content":"{\"factoryId\":\"1003\",\"token\":\"<JWT>\",\"userId\":\"<USER_ID>\",\"lang\":\"es\",\"versionCode\":10800,\"versionName\":\"1.8.0\"}"}
+```
+
+Respuesta (~60 ms): igual que la del login, pero sin `AUTH`. El token sigue siendo el mismo.
+Si se manda `lang: ""`, el servidor responde `LANG: "en"`, así que hay que enviar siempre `"es"`.
+
+### 3.3 Expulsión de la sesión: `kick_out` ✅
+
+```json
+{"tag":"kick_out","content":"1"}
+```
+
+Tras este aviso **el servidor cierra el WebSocket** (código 1006) y la app reconecta con
+`login_token`. Pasó **dos veces en 4 minutos** durante la segunda captura (21:24:30 y 21:26:09).
+Hipótesis: la cuenta solo admite una sesión de app a la vez, y otro dispositivo o la propia
+app reconectando expulsa a la anterior. Hay que tratarlo como algo normal:
+
+- reconectar con `login_token`, con espera para no pelearse con la otra sesión;
+- **usar una cuenta Cecotec aparte para Home Assistant** y compartir con ella el robot
+  desde la app (`UserDeviceSharing…`), para que la app del móvil y HA no se expulsen entre sí.
+  Pendiente de confirmar.
+
+Estrategia recomendada para la librería:
+
+1. Conectar el WebSocket y llamar a `login_token` con el último `AUTH` guardado.
+2. Si `code != 0`, o si no hay token, hacer `auth/login` con usuario y contraseña y guardar el nuevo `AUTH`.
+3. Si el socket se cae, reconectar con espera exponencial y volver al paso 1.
+
+Otros servicios de cuenta que aparecen en el APK 🔎: `auth/logout` (`{"userId":…}`),
+`auth/change_password` y `auth/reset_password`. No los necesitamos.
+
+### 3.4 HTTP
+
+- Las peticiones HTTP a la OTA usan la cabecera `authorization: <JWT>` y `traceId`.
+  `get_robot_upgrade` contestó `{"code":8,"msg":"禁止访问的URI"}` (URI prohibida), así que la ignoramos.
+- `nas/downLoad` (imágenes del historial) **no lleva autenticación**: basta conocer la ruta.
+
+---
+
+## 4. Robots vinculados y estado
+
+### 4.1 Lista de robots ✅
+
+`GET sweeper-robot-center/app/get_user_bind`, con `content: ""`. Respuesta (ack, ~50 ms):
+
+```json
+{"code":0,"service":"sweeper-robot-center/app/get_user_bind","result":[{
+  "userId":"<USER_ID>","robotId":"<ROBOT_ID>","sn":"<SN>","mac":"<MAC>","owner":"<USER_ID>",
+  "nickname":"<NICKNAME>","projectType":"CECOTECCRL30S-1001","modeType":"CRL30S",
+  "versions":[{"packageType":"target","version":32,"versionName":"S3.5.32","ctrlVersion":"V5.0"}],
+  "status":1,
+  "stats":{"clientType":"PHONE","data":{ …mismos campos que el estado (§4.3)… }}}]}
+```
+
+`status: 1` = robot en línea. `stats.data` es el **último estado conocido en el servidor**:
+sirve para tener el estado con una sola petición, aunque el robot no conteste.
+
+### 4.2 Pedir estado al robot ✅
+
+Comando `to_bind` (formato en §5) con `control: "get_status"`:
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],
+ "data":{"control":"get_status","ctrltype":-1,"value":-1,"begin_time":1,"end_time":1,
+         "isSave":-1,"is_open":-1,"mapid":0,"operation":0,"result":-1,"type":-1,
+         "voiceMode":-1,"volume":-1}}
+```
+
+El robot contesta con un push en unos 100 ms (§4.3).
+
+### 4.3 Estado (push `control: "status"` / `"get_status"`) ✅
+
+```json
+{"tag":"sweeper-transmit/to_bind","content":{
+  "control":"status","did":<ROBOT_ID>,
+  "workMode":0,"chargeStatus":1,"battary":200,"faultCode":2105,"type":3,
+  "cleanTime":0,"cleanSize":0,"cleaning_roomId":0,"areaCleanFlag":1,"repeatClean":0,
+  "waterlevel":10,"cleanPerference":2,"mop_type":0,"dustBox_type":1,
+  "map_head_id":<MAP_ID>,"current_map_name":"Casa","house_name":"Casa","map_count":5}}
+```
+
+| Campo | Significado | Notas |
+|---|---|---|
+| `battary` | Batería | La app lo recorta a 0–100. En la base y cargada envía **200** (= llena) |
+| `chargeStatus` | 1 = en la base, 0 = fuera | ✅ |
+| `workMode` | Estado de trabajo | ✅ ver tabla abajo |
+| `faultCode` | Código de evento/aviso | ✅ ver tabla abajo. 0 mientras limpia sin incidencias |
+| `cleanTime` / `cleanSize` | Minutos / m² de la limpieza en curso | |
+| `cleaning_roomId` | Estancia que está limpiando | 0 = ninguna |
+| `cleanPerference` / `waterlevel` | Potencia y nivel de agua por defecto | |
+| `map_head_id` | Id del mapa activo | Necesario para `getMapAll` |
+| `type` | Tipo de aviso | 3 en todos los vistos |
+
+**`workMode`** (✅ segunda captura):
+
+| Valor | Estado | Estado de HA |
+|---|---|---|
+| 0 | Parado (en la base si `chargeStatus = 1`) | `docked` / `idle` |
+| 1 | Limpiando | `cleaning` |
+| 4 | En pausa | `paused` |
+| 5 | Volviendo a la base | `returning` |
+| 10 | Transitorio al reanudar desde "volver a base" (< 0,2 s) | `cleaning` |
+
+**`faultCode`** visto: 2105 = en la base y en reposo, 2110 = empezando a limpiar,
+2104 = yendo a la base, 2102 = reanudando, 0 = limpiando normal. Los códigos de error de
+verdad (atasco, cepillo, etc.) no se han visto todavía.
+
+> Mientras la app está abierta, el servidor envía un push `status` **cada ~5,1 s**
+> (24 en 2 minutos). Parece ligado a `lock_device` (§5.1): con mantener el WebSocket abierto
+> llega el estado sin hacer peticiones.
+
+---
+
+## 5. Comandos al robot: `sweeper-transmit/transmit/to_bind`
+
+Todos los comandos van por el mismo servicio:
+
+```json
+{"traceId":"…","method":"POST","service":"sweeper-transmit/transmit/to_bind",
+ "content":"{\"clientType\":\"ROBOT\",\"targets\":[<ROBOT_ID>],\"data\":{\"control\":\"<comando>\", …}}"}
+```
+
+- Ack inmediato del servidor (~46 ms): `{"code":0,…,"result":true}`. Solo indica que la
+  nube aceptó el mensaje.
+- El robot contesta después con un push `{"tag":"sweeper-transmit/to_bind","content":{"control":"<comando>","result":0,"did":…}}`,
+  normalmente en 100–350 ms. `result: 0` = OK.
+
+### 5.1 Comandos vistos en la captura ✅
+
+| `control` | `data` | Respuesta del robot |
+|---|---|---|
+| `lock_device` | `{"userid":"<USER_ID>"}` | `{"result":0}`. La app lo repite cada pocos segundos |
+| `get_status` | ver §4.2 | estado (§4.3) |
+| `get_map` | `{"mask":1,"mapid":0,"type":0,"start_index":0,"end_index":0,"taskid":0,"maplist":null}` | `{"result":0,"type":0}` + **trama binaria tipo 1** (§6) |
+| `getMapAll` | `{"mask":0,"maplist":[{"map_id":<MAP_ID>}], …}` | `{"result":0}` + **trama binaria tipo 3** |
+| `getOrder6090` | igual que `get_status` | programaciones con estancias (§7.2) |
+| `selectMapPlan` | `{"mapid":<MAP_ID>,"planid":0,"type":1}` | `{"result":0}` (~1,7 s) |
+| `set_time` | `{"timezone":3600,"time":<epoch s>}` | `{"result":0}` |
+| `get_voice` / `setVoiceType` | | `{"volume":10,"voiceMode":1}` |
+| `get_quiet_time` | | `{"is_open":1,"begin_time":1320,"end_time":420}` (minutos del día) |
+| `get_systemConfig` | `{"type":2,"value":0}` | `{"type":2,"value":1}` |
+| `upgrade_packet_info` | `{"userid":0}` | versión del firmware |
+
+`get_map` con `mask: 4` también se usó, tras `selectMapPlan`, y devolvió un mapa tipo 1.
+
+### 5.2 Empezar, pausar, reanudar y volver a base: `set_mode` ✅
+
+Verificado en la segunda captura. **Ojo: el modo va en el campo `type`**; `ctrltype` se
+envía siempre a `-1`. Es el robot el que devuelve `ctrltype` en su respuesta. El nombre
+`ctrlType` del código Java es engañoso.
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],
+ "data":{"control":"set_mode","type":<TIPO>,"value":<VALOR>,"ctrltype":-1,
+         "begin_time":1,"end_time":1,"isSave":-1,"is_open":-1,"mapid":0,"operation":0,
+         "result":-1,"voiceMode":-1,"volume":-1}}
+```
+
+| Acción | `type` | `value` | Respuesta del robot | `workMode` después |
+|---|---|---|---|---|
+| **Pausar** | 0 | 2 | `{"control":"set_mode","value":2,"ctrltype":2,"result":0}` (~150 ms) | 4 |
+| **Reanudar** | 0 | 1 | `{"control":"set_mode","value":1,"ctrltype":1,"result":0}` (~0,3–1,5 s) | 1 |
+| **Volver a base** | 3 | 1 | `{"control":"set_mode","value":1,"ctrltype":3,"result":0}` (~1,4 s) | 5 → 0 al llegar |
+| Reanudar estando parado en la base | 0 | 1 | `ctrltype":1` | 1. Repite la última limpieza (toda la casa) |
+| Parar 🔎 | 0 | 0 | — | (no probado) |
+
+Tiempos medidos: el robot confirma en 0,15–1,5 s y el push de estado cambia en < 1 s.
+
+### 5.3 Limpiar toda la casa: `setRoomCleanPlan` ✅
+
+El botón de **limpieza única** (toda la casa) **no usa `set_mode`**: manda
+`setRoomCleanPlan` con **todas** las estancias del mapa y sus preferencias. El robot arranca
+solo, sin más comandos: `workMode` 0 → 1 en 220 ms y sale de la base a los ~10 s.
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],
+ "data":{"control":"setRoomCleanPlan","order":{
+   "mapid":0,"orderid":0,"enable":0,"repeat":0,"weekday":0,"day_time":0,
+   "arealist":[],"virwallList":[],
+   "roomPer":[
+     {"room_id":10,"room_name":"Habitación1","windpower":2,"waterlevel":10,"twiceclean":1,
+      "carpet":0,"cleanmode":0,"room_type":0,"room_material":0,"sweep_mode":0,
+      "isDone":false,"isExist":false,"isExpland":false},
+     … una entrada por estancia …]}}}
+```
+
+Respuesta del robot: `{"control":"setRoomCleanPlan","result":0}`.
+
+- `windpower` = potencia de aspiración por estancia (1 o 2 vistos).
+- `waterlevel` = nivel de agua (10 visto).
+- `twiceclean` = 1 para dos pasadas.
+- `isDone` / `isExist` / `isExpland` son campos de la interfaz; se pueden mandar a `false`.
+
+### 5.4 Limpiar una sola estancia ✅ (parcial)
+
+La app del 6090 **no ofrece** limpiar una estancia suelta, pero el robot sí lo acepta:
+`setRoomCleanPlan` con una lista `roomPer` que solo contiene las estancias elegidas.
+Probado desde la CLI el 17-12-2026: con `roomPer` = [Habitación4], el robot respondió
+`result: 0` y **fue directo a esa estancia**. Se le mandó a la base antes de terminar, así
+que falta confirmar que al acabarla vuelve a la base sin limpiar otras.
+
+`setRoomClean` (`{"control":"setRoomClean","clean_type":…,"ctrlValue":…,"roomsID":[…]}`)
+existe en el APK, pero la app del 6090 no lo usa. Es una segunda opción si falla la primera.
+
+### 5.5 Otros comandos del APK 🔎 (referencia)
+
+`set_preference` (potencia/agua), `set_direct` (control manual), `set_navigation`,
+`set_mult_navigation` (ir a un punto), `set_area` / `set_virwall` (zonas y paredes virtuales),
+`setOrder6090` / `deleteOrder6090` (programaciones), `set_quiet_time`, `set_voice`,
+`get_consumables` / `set_consumables`, `get_device_info`, `setSaveMap`, `splitRoom` / `mergeRooms`.
+
+---
+
+## 6. Mapa ✅
+
+### 6.1 Cómo se pide
+
+- `get_map` (`mask: 1`): **mapa en vivo**, con la posición del robot, la base y el recorrido.
+- `getMapAll` (`maplist: [{"map_id": <MAP_ID>}]`): **mapa guardado** (memoria), sin recorrido.
+
+El servidor responde `result: true`, el robot confirma con un push y, **entre 0,6 y 2,5 s
+después de la petición**, llega una **trama binaria** por el mismo WebSocket.
+
+**El mapa lo genera el robot en el momento: el servidor no lo guarda.** Si el robot está
+desconectado o tarda, no llega ningún mapa.
+
+**Mientras limpia, el robot envía solo, sin que nadie lo pida** (✅ segunda captura):
+
+- un mapa en vivo (tipo 1) cada **~10 s**: 31 mapas con solo 4 peticiones;
+- su **posición** (tipo 0) varias veces por segundo: 96 tramas en 4 minutos.
+
+Con el WebSocket abierto, Home Assistant recibe el mapa sin hacer peticiones.
+
+### 6.2 Formato de la trama binaria (big-endian)
+
+```
+u8   version      = 1
+u16  topic_len    = 15
+str  topic        = "sweeper-map/syn"
+u8   frame_type   = 0 (posición) | 1 (mapa en vivo) | 3 (mapas guardados)
+u24  seq          contador que va subiendo
+u32  robot_id
+u32  payload_len
+payload:
+  tipo 0: u32le 0; u32le pose_id; u8 0; f32le x; f32le y; f32le phi   (21 bytes)
+  tipo 1: zlib( RobotMap )
+  tipo 3: u32le count; count × { u32le map_id; u32le len; zlib( RobotMap ) }
+```
+
+Tamaños vistos:
+
+- tipo 0: 51 B;
+- tipo 1: 8–40 KB comprimido; con el historial de recorrido completo, 876 KB descomprimido;
+- tipo 3: ≈ 8 KB.
+
+### 6.3 `RobotMap` (protobuf)
+
+Esquema reconstruido de las clases proto-lite `com.irobotix.robot.proto.MapData`.
+Implementación en [conga6090/mapdata.py](conga6090/mapdata.py).
+
+```proto
+message RobotMap {
+  int32 mapType = 1;                    // 0 en vivo, 3 memoria
+  MapExtInfo mapExtInfo = 2;            // taskBeginDate, mapUploadDate, mapValid, angle
+  MapHeadInfo mapHead = 3;
+  MapDataInfo mapData = 4;              // bytes: rejilla sizeX*sizeY
+  repeated AllMapInfo mapInfo = 5;      // mapHeadId, mapName
+  DeviceHistoryPoseInfo historyPose = 6;// recorrido: points{update,x,y}
+  DevicePoseDataInfo chargeStation = 7; // x, y, phi (metros/radianes)
+  DeviceCurrentPoseInfo currentPose = 8;// poseId, update, x, y, phi
+  repeated DeviceAreaDataInfo virtualWalls = 9;
+  repeated DeviceAreaDataInfo areasInfo = 10;   // zonas prohibidas, etc.
+  repeated DeviceNavigationPointDataInfo navigationPoints = 11;
+  repeated RoomDataInfo roomDataInfo = 12;      // ESTANCIAS
+  DeviceRoomMatrix roomMatrix = 13;
+  repeated DeviceRoomChainDataInfo roomChain = 14; // contorno de cada estancia
+  repeated ObjectDataInfo objects = 15;
+  repeated FurnitureDataInfo furnitureInfo = 16;
+  repeated HouseInfo houseInfos = 17;   // id, name, curMapCount, maxMapSize, maps
+}
+message MapHeadInfo { int32 mapHeadId=1; int32 sizeX=2; int32 sizeY=3;
+  float minX=4; float minY=5; float maxX=6; float maxY=7; float resolution=8; }
+message RoomDataInfo { int32 roomId=1; string roomName=2; int32 roomTypeId=3; int32 meterialId=4;
+  int32 cleanState=5; int32 roomClean=6; int32 roomCleanIndex=7; DevicePointInfo roomNamePost=8;
+  CleanPerferenceDataInfo cleanPerfer=9; }  // cleanMode, waterLevel, windPower, twiceClean
+```
+
+### 6.4 Rejilla (`mapData.mapData`)
+
+- `sizeX × sizeY` bytes (800 × 800 en tu mapa), con `resolution` = 0,05 m por celda y
+  origen en (`minX`, `minY`) = (−20, −20) m.
+- Celda `(x, y)` ↔ mundo `(minX + x·res, minY + y·res)`. Las filas crecen hacia arriba,
+  así que hay que invertir el eje Y para dibujar.
+- Valores:
+
+| Valor | Significado |
+|---|---|
+| 0 | desconocido / fuera del mapa |
+| 1 | suelo sin estancia asignada |
+| 2 | (poco frecuente) |
+| 10–49 | **suelo de la estancia con ese `roomId`** |
+| 60–99 | estancia `valor − 50` **ya limpiada** en la limpieza actual o última (solo en vivo) |
+| 255 | pared / obstáculo |
+
+Tu mapa tiene 6 estancias: ids 10, 12, 13, 14, 15 y 17, llamadas "Habitación1" a "Habitación6".
+
+---
+
+## 7. Estancias, programaciones e historial
+
+### 7.1 Estancias ✅
+
+La fuente es `RobotMap.roomDataInfo`, que viene en **los dos** tipos de trama, con
+`roomId`, `roomName`, la posición de la etiqueta y las preferencias. No hay un servicio
+REST aparte para las estancias.
+
+### 7.2 Programaciones (`getOrder6090`) ✅
+
+```json
+{"tag":"sweeper-transmit/to_bind","content":{"control":"getOrder6090","did":<ROBOT_ID>,"orders":[{
+  "orderid":1797495967,"enable":1,"repeat":1,"weekday":20,"day_time":555,"mapid":<MAP_ID>,
+  "arealist":[],"virwallList":[],
+  "roomPer":[{"room_id":10,"room_name":"Habitación1","waterlevel":10,"windpower":2,
+              "carpet":0,"twiceclean":1,"cleanmode":0,"room_type":0}, …]}]}}
+```
+
+- `day_time` = minutos desde medianoche (555 = 09:15).
+- `weekday` = máscara de bits de los días (20 = 0b10100).
+
+### 7.3 Historial ✅
+
+```
+GET sweeper-report/app/sweeping_info?endTime=<ms>&page=1&pageSize=2000&robotId=<ROBOT_ID>&beginTime=<ms − 60 días>
+```
+
+```json
+{"code":0,"result":{"cleanTimeSum":685,"totalAreaSum":34120,"pageNum":1,"pages":1,"total":"13",
+ "data":[{"id":"…","taskId":"…","taskStatus":1,"beginTime":1797496049,"endTime":1797500842,
+          "cleanTime":57,"totalArea":2880,"cleanType":52,"cleanPerfer":2,"waterCtrl":10,
+          "sweepOrMopping":0,"mapId":"<MAP_ID>","mapName":"…","roomName":"",
+          "sweepImgUrl":"oss-sweeper-report/history/17122026/<ROBOT_ID>/<ROBOT_ID>_<inicio>_<fin>.png"}]}}
+```
+
+- La consulta usa milisegundos, pero `beginTime`/`endTime` de cada registro van en **segundos**.
+- `totalArea` parece estar en dm² ÷ 100 (2880 ≈ 28,8 m²), por confirmar.
+- `taskStatus`: 1 = completada, 2 = interrumpida (por confirmar).
+- La imagen se baja con `GET http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=<sweepImgUrl>`.
+
+---
+
+## 8. Análisis de los fallos
+
+Primera sesión: 2 min 02 s, login incluido, robot parado en la base. Mapa abierto 11 veces, historial 7 veces y
+cambio de plan de estancias.
+
+### 8.1 Lo que se midió
+
+| Operación | n | Mediana | Peor |
+|---|---|---|---|
+| Ack del servidor (cualquier servicio) | 57 | 46 ms | 54 ms |
+| Login | 1 | 176 ms | — |
+| Respuesta del robot a comandos | 31 | 100–350 ms | 1,7 s (`selectMapPlan`) |
+| Mapa binario tras `get_map`/`getMapAll` | 11 | 0,9 s | 2,5 s |
+| Historial (`sweeping_info`) | 7 | 53 ms | 53 ms |
+
+- **Ningún error**: todas las respuestas tienen `code: 0` y `result: 0`, y no quedó ninguna petición sin respuesta.
+- **Ningún mapa vacío**: las 12 tramas se descomprimen y traen las 6 estancias y la rejilla completa.
+
+### 8.2 "Solo aparecen 5 limpiezas" → **fallo de la app**
+
+- El servidor devolvió **13 limpiezas** de los últimos 60 días, las 7 veces y en 53 ms.
+- La app las filtra en `RecordFragment.parseInfo`: calcula "ahora − 1 mes"
+  (`Calendar.add(MONTH, -1)`) y **descarta todo lo anterior**.
+- A las 18:29 del 17-12 quedaban justo 5 (19-11, 01-12, 03-12, 10-12 y 17-12), que son
+  las 5 imágenes que descargó.
+- Es decir, pide 60 días y enseña 30. Los datos están en el servidor.
+
+### 8.3 Mapa o estancias que desaparecen → **no reproducido, pero hay dos causas probables**
+
+En ninguna de las dos sesiones desapareció el mapa: los 43 mapas capturados traen las 6
+estancias. Pero las capturas y el APK muestran dos mecanismos que lo explican.
+
+1. **Expulsiones `kick_out`** (✅ segunda captura).
+   - El servidor cerró la sesión de la app **dos veces en 4 minutos**, en plena limpieza.
+   - La app tarda 1–8 s en reconectar con `login_token`, y en una de ellas abrió una
+     conexión que cerró a los 4 s.
+   - Mientras está desconectada no recibe mapa ni estado. Tras reconectar tiene que volver
+     a pedirlo todo, y si en ese momento el robot no contesta, se queda en blanco.
+   - Es la explicación más probable de los "a veces desaparecen": **lo provoca el servidor,
+     y la app no lo gestiona bien.**
+2. **El servidor no guarda el mapa**: cada `get_map` lo genera el robot en ese momento.
+   - Si el robot está dormido, con mala Wi-Fi o desconectado, el servidor responde OK pero
+     **no llega ninguna trama**.
+   - La app no guarda una copia del último mapa bueno, así que se queda sin mapa y sin
+     estancias, porque las estancias van dentro del mapa.
+3. **La app pide el mapa una y otra vez**: 11 mapas en 2 minutos estando parado, más un
+   `lock_device` cada pocos segundos, aunque el robot ya los manda solo mientras limpia.
+4. **El servidor no es lento**: las respuestas que dependen solo de él tardan < 60 ms.
+
+**Conclusión:**
+
+- El **servidor responde rápido** y nunca devolvió mapas vacíos ni errores.
+- Sí provoca desconexiones (`kick_out`), y el mapa depende de que el robot conteste.
+- **El fallo visible es de la app**: no aguanta bien las reconexiones y no guarda el último
+  mapa y las últimas estancias válidos.
+- La causa exacta de los `kick_out` está por confirmar. Hipótesis: otra sesión con la misma
+  cuenta, como otro móvil con la app o una reconexión de la propia app.
+
+**Consecuencia para Home Assistant:**
+
+- guardar siempre el último mapa y la última lista de estancias válidos, también en disco;
+- reconectar tras `kick_out` con espera;
+- aprovechar los mapas y estados que llegan solos y no pedir en bucle;
+- usar el estado del servidor (`get_user_bind.stats`) si el robot no contesta;
+- usar una cuenta aparte para HA con el robot compartido.
+
+
+---
+
+## 9. Proyecto de referencia
+
+[alemuro/ha-cecotec-conga](https://github.com/alemuro/ha-cecotec-conga) (MIT) es para la
+**Conga 5290** y usa un backend **distinto**: AWS Cognito + AWS IoT Device Shadow/MQTT.
+El 6090 aparece en su lista de modelos no soportados. **No comparte backend** con este
+protocolo 3irobotix, así que solo sirve como referencia de estructura de una integración de HA.
+
+---
+
+## 10. Reglas de uso razonable (para la librería y la integración)
+
+- Una sola conexión WebSocket por instancia; reconectar con espera exponencial.
+- Estado: aprovechar los push. Si hay que pedirlo, **como mucho cada 30–60 s**.
+- Mapa: pedirlo al arrancar y al terminar una limpieza. Mientras limpia llega solo cada ~10 s.
+  Nunca en bucle.
+- Tras `kick_out`, reconectar con espera (≥ 10 s, exponencial) para no expulsar a la app del móvil.
+- No enviar `lock_device` en bucle. Su efecto exacto está por confirmar: la app lo manda al
+  abrir pantallas.

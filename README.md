@@ -1,0 +1,188 @@
+# Cecotec Conga 6090 → Home Assistant
+
+Cliente no oficial para la **Cecotec Conga 6090**. Usa la misma nube que la app oficial
+(plataforma 3irobotix) para que puedas manejar el robot desde Home Assistant.
+
+- [API.md](API.md): el protocolo, documentado a partir de capturas de la app.
+- `conga6090/`: librería Python asíncrona (aiohttp) y CLI de prueba.
+- `custom_components/cecotec_conga6090/`: integración de Home Assistant. La librería está dentro, en `conga6090/`.
+
+> No está afiliado a Cecotec. Úsalo bajo tu responsabilidad.
+
+## Librería
+
+```python
+import aiohttp
+from conga6090 import CongaClient
+
+async with aiohttp.ClientSession() as session:
+    async with CongaClient(session, "correo@ejemplo.com", password) as client:
+        robot_id = client.bind_list[0]
+        status = await client.get_status(robot_id)      # estado, batería...
+        rooms = await client.get_rooms(robot_id)        # estancias del mapa
+        png = (await client.get_map(robot_id)).render_png()
+        await client.clean_rooms(robot_id, [12])        # una estancia
+        await client.clean_all(robot_id)                # toda la casa
+        await client.pause(robot_id)
+        await client.resume(robot_id)
+        await client.return_to_base(robot_id)
+        token, user_id = client.token, client.user_id   # para reconectar sin contraseña
+```
+
+Funcionamiento:
+
+- **Una conexión WebSocket por cliente.** Con `auto_reconnect=True`, si se corta o el
+  servidor manda `kick_out`, vuelve a entrar con el token, esperando de 10 s a 5 min.
+- **Avisos sin consultar.** `add_listener(cb)` recibe `status`, `map`, `pose`, `kicked`...
+  Mientras limpia, el robot manda solo el estado, el mapa (cada ~10 s) y su posición.
+- **Límite de consultas.** `get_status` y `get_map` no preguntan al robot más de una vez
+  cada 30 s (`min_query_interval`): si se llama antes, devuelven el último valor.
+- **Mapas vacíos.** Se rechazan: `client.maps` guarda siempre el último mapa válido.
+
+## CLI de prueba
+
+Instalación, desde la raíz del repositorio:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+```
+
+Órdenes:
+
+| Orden | Qué hace |
+|---|---|
+| `login` | Pide usuario y contraseña, inicia sesión y guarda el token |
+| `status` | Estado y batería |
+| `rooms` | Estancias (id y nombre) |
+| `map --out mapa.png` | Guarda el mapa en PNG |
+| `history --days 60` | Historial completo (la app solo enseña 30 días) |
+| `clean` | Limpia toda la casa (pide confirmación) |
+| `clean --room 12 [--room 13]` | Limpia solo esas estancias (pide confirmación) |
+| `pause` / `resume` / `home` | Pausar / reanudar / volver a la base |
+| `stop` | Parar (sin verificar) |
+| `logout` | Borra la sesión local |
+
+Ejemplo: `.venv\Scripts\python -m conga6090 status`.
+
+Contraseña y sesión:
+
+- La **contraseña** se pide con `getpass` (no se ve al escribir) solo cuando no hay un token
+  válido, y **no se guarda nunca**.
+- El **token** se guarda fuera del proyecto, en `%USERPROFILE%\.conga6090\session.json`.
+- El correo se puede dar con `--user` o con la variable `CONGA6090_USER`.
+- Entre consultas (`status`, `rooms`, `map`, `history`, `devices`) la CLI espera al menos
+  30 s, también entre ejecuciones distintas.
+
+> **Cuidado:** si inicias sesión en la CLI con la misma cuenta que el móvil, el servidor
+> puede echar a la app (`kick_out`, ver API.md §3.3), y al revés.
+
+## Integración de Home Assistant
+
+### Instalar (tienda de integraciones / HACS, como repositorio personalizado)
+
+1. Sube este repositorio a GitHub. Puede ser privado si tu Home Assistant tiene acceso a él.
+2. En Home Assistant, abre la tienda de integraciones (HACS).
+3. Menú ⋮ → **Repositorios personalizados** → pega la URL del repositorio, categoría
+   **Integración** → **Añadir**.
+4. Busca **Cecotec Conga 6090** → **Descargar**.
+5. Reinicia Home Assistant.
+6. **Ajustes → Dispositivos y servicios → Añadir integración → Cecotec Conga 6090** y escribe
+   el correo y la contraseña de tu cuenta Cecotec. La contraseña solo se escribe ahí: queda
+   guardada en la configuración interna de HA, no en este repositorio.
+
+Sin la tienda: copia `custom_components/cecotec_conga6090` en `/config/custom_components/`
+y reinicia.
+
+> **Usa una cuenta aparte para Home Assistant.** El servidor de Cecotec solo admite una
+> sesión de app por cuenta. Si HA y el móvil comparten cuenta, se expulsan mutuamente
+> (`kick_out`). Crea otra cuenta en la app y comparte con ella el robot desde la cuenta
+> principal.
+
+### Qué crea
+
+| Entidad | Qué es |
+|---|---|
+| `vacuum.<robot>` | Empezar (toda la casa) / reanudar, pausar, parar, volver a la base |
+| `sensor.<robot>_bateria` | Batería (%) |
+| `sensor.<robot>_estado` | En la base, limpiando, en pausa, volviendo… |
+| `sensor.<robot>_tiempo_de_limpieza`, `..._superficie_limpiada` | Datos de la limpieza en curso |
+| `button.<robot>_limpiar_<estancia>` | Uno por estancia: limpia solo esa |
+| `image.<robot>_mapa` | Mapa con estancias, base, robot y recorrido |
+| `button.<robot>_actualizar_mapa`, `sensor.<robot>_codigo_de_estado` | Diagnóstico |
+
+Funcionamiento:
+
+- **Estado:** se consulta cada 60 s (configurable entre 30 y 60 s en *Configurar*). Además,
+  los cambios que avisa el robot llegan al momento, sin consultar.
+- **Mapa:** se pide al arrancar, al terminar cada limpieza y, como mucho, cada hora.
+  Mientras limpia, el robot lo envía solo cada ~10 s.
+- **Mapa y estancias de respaldo:** se guarda siempre el último mapa válido y la última
+  lista de estancias, también tras reiniciar HA. Un mapa vacío o un error nunca los sustituye.
+- **Varias estancias a la vez**, desde una automatización:
+
+  ```yaml
+  action: vacuum.send_command
+  target:
+    entity_id: vacuum.conga_6090
+  data:
+    command: clean_rooms
+    params:
+      rooms: ["Habitación1", 13]
+  ```
+
+### El mapa en un panel
+
+Panel → **Editar** → **Añadir tarjeta** → **Imagen** (o **Entidad de imagen**) → entidad
+`image.<robot>_mapa`. En YAML:
+
+```yaml
+type: vertical-stack
+cards:
+  - type: tile
+    entity: vacuum.conga_6090
+    features:
+      - type: vacuum-commands
+        commands: [start_pause, stop, return_home]
+  - type: picture-entity
+    entity: image.conga_6090_mapa
+    show_state: false
+    show_name: false
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - type: button
+        entity: button.conga_6090_limpiar_habitacion1
+        show_state: false
+        tap_action: {action: toggle}
+      # … una por estancia
+```
+
+Los `entity_id` exactos están en **Ajustes → Dispositivos → Conga 6090**.
+
+## Pruebas
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+- `tests/test_client.py` prueba el cliente contra un servidor WebSocket simulado, sin
+  conectarse a Cecotec.
+- `tests/ha/` prueba la integración en un Home Assistant de pruebas, también con la nube
+  simulada. Necesita Python 3.14 y `pytest-homeassistant-custom-component`; si no están
+  instalados, se salta.
+- `tests/test_captures.py` compara la librería con las capturas reales de `captures/`
+  (fuera de git) y se salta si no existen. Comprueba que las órdenes que genera coinciden
+  byte a byte con las de la app.
+
+## Estado
+
+| Función | Estado |
+|---|---|
+| Login, token, reconexión | ✅ verificado en captura |
+| Estado, batería, mapa, estancias, historial | ✅ verificado |
+| Limpiar toda la casa, pausar, reanudar, volver a base | ✅ verificado |
+| Limpiar una o varias estancias | ✅ va directo a la estancia elegida; falta ver que al terminar vuelve a la base |
+| Parar | 🧪 sin verificar |
+| Limpiar una zona dibujada en el mapa | 🔜 futuro (`set_area` + `set_mode` tipo 6, ver API.md §5.5) |

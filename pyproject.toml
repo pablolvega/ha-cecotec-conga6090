@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "conga6090"
+version = "0.1.0"
+description = "Cliente asíncrono no oficial para la Cecotec Conga 6090 (nube 3irobotix)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["aiohttp>=3.9"]
+
+[project.optional-dependencies]
+map = ["Pillow>=10.1"]
+dev = ["pytest>=8", "Pillow>=10.1"]
+
+[project.scripts]
+conga6090 = "conga6090.cli:main"
+
+[tool.setuptools]
+packages = ["conga6090"]
+# La librería vive dentro de la integración de Home Assistant (una sola copia del código)
+package-dir = { conga6090 = "custom_components/cecotec_conga6090/conga6090" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::pytest.PytestConfigWarning"]

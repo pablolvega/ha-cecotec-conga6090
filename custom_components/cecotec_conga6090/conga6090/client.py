@@ -1,0 +1,689 @@
+"""Cliente asíncrono de la nube 3irobotix de Cecotec (Conga 6090).
+
+Toda la comunicación va por un único WebSocket (ver API.md):
+
+* peticiones ``{"traceId", "method", "service", "content"}`` → respuestas con el mismo ``traceId``;
+* avisos ``{"tag": "sweeper-transmit/to_bind", "content": {...}}`` del robot;
+* tramas binarias con el mapa y la posición.
+
+Ejemplo::
+
+    async with aiohttp.ClientSession() as session:
+        client = CongaClient(session, "correo@ejemplo.com", password)
+        await client.connect()
+        robot = (await client.get_devices())[0]
+        print(await client.get_status(robot.robot_id))
+        await client.close()
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import time
+from collections.abc import Callable, Iterable
+from typing import Any
+from urllib.parse import urlencode
+
+import aiohttp
+
+from . import const
+from .exceptions import (
+    CongaApiError,
+    CongaAuthError,
+    CongaConnectionError,
+    CongaError,
+    CongaRobotError,
+    CongaTimeoutError,
+)
+from .mapdata import FRAME_LIVE_MAP, FRAME_POSE, FRAME_SAVED_MAPS, Frame, Pose, RobotMap, Room, parse_frame
+from .models import CleaningRecord, Device, RobotStatus
+
+_LOGGER = logging.getLogger(__name__)
+
+# Eventos que reciben los listeners: (nombre, robot_id | None, datos)
+EVENT_CONNECTED = "connected"
+EVENT_DISCONNECTED = "disconnected"
+EVENT_KICKED = "kicked"
+EVENT_AUTH = "auth"
+EVENT_STATUS = "status"
+EVENT_MAP = "map"
+EVENT_SAVED_MAPS = "saved_maps"
+EVENT_POSE = "pose"
+EVENT_PUSH = "push"
+
+Listener = Callable[[str, "int | None", Any], None]
+
+
+def _dumps(obj: Any) -> str:
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def _maybe_json(v: Any) -> Any:
+    if isinstance(v, str) and v[:1] in ("{", "["):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
+
+
+class CongaClient:
+    """Cliente de la API. Una instancia = una conexión WebSocket = una sesión."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        username: str,
+        password: str | None = None,
+        *,
+        token: str | None = None,
+        user_id: int | None = None,
+        ws_url: str = const.DEFAULT_WS_URL,
+        lang: str = const.DEFAULT_LANG,
+        request_timeout: float = 10.0,
+        robot_timeout: float = 15.0,
+        min_query_interval: float = const.MIN_QUERY_INTERVAL,
+        auto_reconnect: bool = False,
+    ) -> None:
+        self._session = session
+        self._username = username
+        self._password = password
+        self._token = token
+        self._user_id = user_id
+        self._ws_url = ws_url
+        self._lang = lang or const.DEFAULT_LANG
+        self._request_timeout = request_timeout
+        self._robot_timeout = robot_timeout
+        self._min_query_interval = min_query_interval
+        self._auto_reconnect = auto_reconnect
+
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._reader: asyncio.Task | None = None
+        self._reconnect_task: asyncio.Task | None = None
+        self._connect_lock = asyncio.Lock()
+        self._closing = False
+        self._authenticated = False
+        self._kicked = False
+        self._retry_at = 0.0  # time.monotonic() antes del cual no se reconecta
+        self._last_trace = 0
+        self._pending: dict[str, asyncio.Future] = {}
+        self._robot_waiters: list[tuple[int, str, asyncio.Future]] = []
+        self._frame_waiters: list[tuple[int, int, asyncio.Future]] = []
+        self._locked: set[int] = set()
+        self._listeners: list[Listener] = []
+
+        self.bind_list: list[int] = []
+        self.status: dict[int, RobotStatus] = {}
+        self.maps: dict[int, RobotMap] = {}
+        self.poses: dict[int, Pose] = {}
+        self._status_at: dict[int, float] = {}
+        self._map_at: dict[int, float] = {}
+        self._room_prefs: dict[int, dict[int, dict[str, Any]]] = {}
+
+    # ------------------------------------------------------------------ propiedades
+
+    @property
+    def token(self) -> str | None:
+        """Token ``AUTH`` actual. Guárdalo (fuera de git) para no volver a pedir la contraseña."""
+        return self._token
+
+    @property
+    def user_id(self) -> int | None:
+        return self._user_id
+
+    @property
+    def connected(self) -> bool:
+        return self._ws is not None and not self._ws.closed and self._authenticated
+
+    def add_listener(self, listener: Listener) -> Callable[[], None]:
+        """Registra ``listener(evento, robot_id, datos)``. Devuelve una función para quitarlo."""
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener) if listener in self._listeners else None
+
+    def _emit(self, event: str, robot_id: int | None, data: Any = None) -> None:
+        for listener in list(self._listeners):
+            try:
+                listener(event, robot_id, data)
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Error en un listener de %s", event)
+
+    # ------------------------------------------------------------------ descubrimiento
+
+    @staticmethod
+    async def discover(session: aiohttp.ClientSession, timeout: float = 10.0) -> list[str]:
+        """Pregunta al servidor OTA las URL de los servicios (la primera es el WebSocket)."""
+        body = {
+            "robotType": "sweeper",
+            "factoryId": const.FACTORY_ID,
+            "packageVersions": [{"packageType": "android", "version": const.APP_VERSION_CODE}],
+            "projectType": const.PROJECT_TYPE,
+            "versionCode": const.APP_VERSION_CODE,
+            "versionName": const.APP_VERSION_NAME,
+        }
+        async with session.post(const.DISCOVERY_URL, json=body,
+                                timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+            data = await resp.json(content_type=None)
+        return list((data.get("result") or {}).get("targetUrls") or [])
+
+    # ------------------------------------------------------------------ conexión
+
+    async def connect(self) -> None:
+        """Abre el WebSocket y se autentica (primero con token, si no con contraseña)."""
+        async with self._connect_lock:
+            if self.connected:
+                return
+            self._closing = False
+            await self._open()
+            try:
+                await self._authenticate()
+            except BaseException:
+                await self._close_ws()
+                raise
+            self._kicked = False
+            self._retry_at = 0.0
+            self._emit(EVENT_CONNECTED, None)
+
+    async def close(self) -> None:
+        self._closing = True
+        if self._reconnect_task:
+            self._reconnect_task.cancel()
+            self._reconnect_task = None
+        await self._close_ws()
+
+    async def __aenter__(self) -> CongaClient:
+        await self.connect()
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    async def _open(self) -> None:
+        try:
+            self._ws = await self._session.ws_connect(
+                self._ws_url, heartbeat=None, autoping=True, max_msg_size=16 * 1024 * 1024,
+                timeout=aiohttp.ClientWSTimeout(ws_close=5.0),
+            )
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
+            raise CongaConnectionError(f"no se pudo conectar a {self._ws_url}: {err}") from err
+        self._authenticated = False
+        self._locked.clear()
+        self._reader = asyncio.create_task(self._read_loop(self._ws), name="conga6090-reader")
+
+    async def _close_ws(self) -> None:
+        ws, reader = self._ws, self._reader
+        self._ws = None
+        self._authenticated = False
+        if ws is not None and not ws.closed:
+            with contextlib.suppress(Exception):
+                await ws.close()
+        if reader is not None and reader is not asyncio.current_task():
+            reader.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await reader
+        self._fail_all(CongaConnectionError("conexión cerrada"))
+
+    async def _ensure_connected(self) -> None:
+        if self.connected:
+            return
+        wait = self._retry_at - time.monotonic()
+        if wait > 0:
+            # Tras un corte o un kick_out no se reconecta enseguida (ni siquiera al consultar),
+            # para no pelearse con otra sesión de la misma cuenta.
+            raise CongaConnectionError(f"sin conexión; se reintentará en {wait:.0f} s")
+        await self.connect()
+
+    def _fail_all(self, err: Exception) -> None:
+        for fut in self._pending.values():
+            if not fut.done():
+                fut.set_exception(err)
+        self._pending.clear()
+        for *_, fut in self._robot_waiters + self._frame_waiters:
+            if not fut.done():
+                fut.set_exception(err)
+        self._robot_waiters.clear()
+        self._frame_waiters.clear()
+
+    async def _read_loop(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        reason = "cerrado por el servidor"
+        try:
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    try:
+                        self._handle_text(json.loads(msg.data))
+                    except ValueError:
+                        _LOGGER.debug("Mensaje de texto no JSON: %.100s", msg.data)
+                elif msg.type == aiohttp.WSMsgType.BINARY:
+                    await self._handle_binary(msg.data)
+                elif msg.type == aiohttp.WSMsgType.ERROR:
+                    reason = f"error: {ws.exception()}"
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001
+            reason = f"error: {err}"
+            _LOGGER.exception("Error leyendo el WebSocket")
+        if ws is self._ws:
+            self._on_disconnect(reason)
+
+    def _on_disconnect(self, reason: str) -> None:
+        _LOGGER.info("Desconectado de la nube de Cecotec (%s)", reason)
+        self._ws = None
+        self._authenticated = False
+        self._locked.clear()
+        self._fail_all(CongaConnectionError(f"conexión cerrada ({reason})"))
+        delay = const.RECONNECT_AFTER_KICK if self._kicked else const.RECONNECT_MIN_DELAY
+        self._retry_at = time.monotonic() + delay
+        self._emit(EVENT_DISCONNECTED, None, reason)
+        if self._auto_reconnect and not self._closing and self._reconnect_task is None:
+            self._reconnect_task = asyncio.create_task(self._reconnect_loop(), name="conga6090-reconnect")
+
+    async def _reconnect_loop(self) -> None:
+        delay = const.RECONNECT_MIN_DELAY
+        try:
+            while not self._closing and not self.connected:
+                await asyncio.sleep(max(delay, self._retry_at - time.monotonic()))
+                try:
+                    await self.connect()
+                    _LOGGER.info("Reconectado a la nube de Cecotec")
+                    return
+                except CongaAuthError:
+                    _LOGGER.error("Reconexión rechazada: credenciales no válidas")
+                    return
+                except CongaError as err:
+                    _LOGGER.debug("Reconexión fallida: %s", err)
+                    delay = min(delay * 2, const.RECONNECT_MAX_DELAY)
+                    self._retry_at = time.monotonic() + delay
+        finally:
+            self._reconnect_task = None
+
+    # ------------------------------------------------------------------ mensajes entrantes
+
+    def _handle_text(self, o: dict[str, Any]) -> None:
+        tag = o.get("tag")
+        if tag == const.TAG_KICK_OUT:
+            _LOGGER.warning("El servidor ha cerrado la sesión (kick_out): otra sesión con la misma cuenta")
+            self._kicked = True
+            self._emit(EVENT_KICKED, None)
+            return
+        if tag is not None:
+            content = _maybe_json(o.get("content"))
+            if isinstance(content, dict):
+                self._handle_push(content)
+            return
+        trace = str(o.get("traceId", ""))
+        fut = self._pending.pop(trace, None)
+        if fut is None or fut.done():
+            return
+        code = o.get("code")
+        if code not in (0, "0", None):
+            fut.set_exception(CongaApiError(str(o.get("service", "")), int(code), str(o.get("msg") or "")))
+        else:
+            fut.set_result(o.get("result"))
+
+    def _handle_push(self, c: dict[str, Any]) -> None:
+        control = c.get("control")
+        try:
+            robot_id = int(c.get("did"))
+        except (TypeError, ValueError):
+            robot_id = None
+        if control in ("status", "get_status") and "workMode" in c and robot_id is not None:
+            st = RobotStatus.from_push(c, robot_id)
+            self.status[robot_id] = st
+            self._status_at[robot_id] = time.monotonic()
+            self._emit(EVENT_STATUS, robot_id, st)
+        elif control == "getOrder6090" and robot_id is not None:
+            self._room_prefs[robot_id] = _prefs_from_orders(c.get("orders") or [])
+        for item in list(self._robot_waiters):
+            rid, ctl, fut = item
+            if ctl == control and (robot_id is None or rid == robot_id):
+                self._robot_waiters.remove(item)
+                if not fut.done():
+                    fut.set_result(c)
+        self._emit(EVENT_PUSH, robot_id, c)
+
+    async def _handle_binary(self, data: bytes) -> None:
+        try:
+            # Un mapa con todo el recorrido tarda decenas de ms en decodificarse (más en una
+            # Raspberry Pi): se hace en un hilo para no bloquear el bucle de eventos.
+            frame = parse_frame(data) if len(data) < 4096 else await asyncio.to_thread(parse_frame, data)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Trama binaria no reconocida (%s bytes): %s", len(data), err)
+            return
+        rid = frame.robot_id
+        if frame.type == FRAME_POSE and frame.pose:
+            self.poses[rid] = frame.pose
+            self._emit(EVENT_POSE, rid, frame.pose)
+        elif frame.type == FRAME_LIVE_MAP and frame.maps:
+            m = frame.maps[0]
+            if m.is_valid():
+                self.maps[rid] = m
+                self._map_at[rid] = time.monotonic()
+                self._emit(EVENT_MAP, rid, m)
+            else:
+                _LOGGER.debug("Mapa en vivo vacío o incompleto: se ignora")
+        elif frame.type == FRAME_SAVED_MAPS:
+            self._emit(EVENT_SAVED_MAPS, rid, frame.maps)
+        for item in list(self._frame_waiters):
+            wrid, ftype, fut = item
+            if wrid == rid and ftype == frame.type:
+                self._frame_waiters.remove(item)
+                if not fut.done():
+                    fut.set_result(frame)
+
+    # ------------------------------------------------------------------ peticiones
+
+    def _next_trace(self) -> str:
+        now = int(time.time() * 1000)
+        self._last_trace = max(now, self._last_trace + 1)
+        return str(self._last_trace)
+
+    async def request(self, method: str, service: str, content: Any = None, *,
+                      timeout: float | None = None, _auth: bool = False) -> Any:
+        """Envía una petición y devuelve ``result``. Lanza ``CongaApiError`` si ``code != 0``."""
+        if not _auth:
+            await self._ensure_connected()
+        ws = self._ws
+        if ws is None or ws.closed:
+            raise CongaConnectionError("sin conexión")
+        trace = self._next_trace()
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._pending[trace] = fut
+        msg = {"traceId": trace, "method": method, "service": service,
+               "content": "" if content is None else _dumps(content)}
+        try:
+            await ws.send_str(_dumps(msg))
+            return await asyncio.wait_for(fut, timeout or self._request_timeout)
+        except asyncio.TimeoutError as err:
+            raise CongaTimeoutError(f"{service}: sin respuesta del servidor") from err
+        except (aiohttp.ClientError, ConnectionResetError) as err:
+            raise CongaConnectionError(str(err)) from err
+        finally:
+            self._pending.pop(trace, None)
+
+    # ------------------------------------------------------------------ autenticación
+
+    async def _authenticate(self) -> None:
+        if self._token and self._user_id:
+            try:
+                result = await self.request("POST", const.SVC_LOGIN_TOKEN, {
+                    "factoryId": str(const.FACTORY_ID),
+                    "token": self._token,
+                    "userId": int(self._user_id),
+                    "lang": self._lang,
+                    "versionCode": const.APP_VERSION_CODE,
+                    "versionName": const.APP_VERSION_NAME,
+                }, _auth=True)
+                self._apply_login(result)
+                return
+            except CongaApiError as err:
+                _LOGGER.info("Token rechazado (%s); se intentará con la contraseña", err)
+                self._token = None
+        if not self._password:
+            raise CongaAuthError("hace falta la contraseña (no hay token válido)")
+        try:
+            result = await self.request("POST", const.SVC_LOGIN, {
+                "lang": self._lang,
+                "password": self._password,
+                "userId": 0,
+                "username": self._username,
+                "factoryId": const.FACTORY_ID,
+                "packageVersions": [{"packageType": "android", "version": const.APP_VERSION_CODE}],
+                "projectType": const.PROJECT_TYPE,
+                "versionCode": const.APP_VERSION_CODE,
+                "versionName": const.APP_VERSION_NAME,
+            }, _auth=True)
+        except CongaApiError as err:
+            raise CongaAuthError(f"login rechazado: {err}") from err
+        self._apply_login(result)
+
+    def _apply_login(self, result: Any) -> None:
+        if not isinstance(result, dict):
+            raise CongaAuthError("respuesta de login inesperada")
+        data = result.get("data") or {}
+        token = data.get("AUTH")
+        if token:
+            self._token = token
+        if result.get("id") is not None:
+            self._user_id = int(result["id"])
+        self.bind_list = _parse_id_list(data.get("BIND_LIST"))
+        if not self._token or not self._user_id:
+            raise CongaAuthError("el login no devolvió token o usuario")
+        self._authenticated = True
+        self._emit(EVENT_AUTH, None, {"token": self._token, "user_id": self._user_id})
+
+    # ------------------------------------------------------------------ cuenta y robots
+
+    async def get_devices(self) -> list[Device]:
+        result = await self.request("GET", const.SVC_USER_BIND, None)
+        return [Device.from_bind(d) for d in result or [] if isinstance(d, dict)]
+
+    async def get_history(self, robot_id: int, days: int = 60) -> list[CleaningRecord]:
+        end = int(time.time() * 1000)
+        query = urlencode({"endTime": end, "page": 1, "pageSize": 2000, "robotId": robot_id,
+                           "beginTime": end - days * 86_400_000})
+        result = await self.request("GET", f"{const.SVC_HISTORY}?{query}", None)
+        rows = (result or {}).get("data") or []
+        return sorted((CleaningRecord.from_api(r) for r in rows), key=lambda r: r.begin, reverse=True)
+
+    @staticmethod
+    def history_image_url(record: CleaningRecord) -> str:
+        return f"{const.DEFAULT_HISTORY_IMAGE_URL}?{urlencode({'name': record.image_path})}"
+
+    # ------------------------------------------------------------------ comandos al robot
+
+    async def send_to_robot(self, robot_id: int, control: str, data: dict[str, Any] | None = None, *,
+                            wait: bool = True, timeout: float | None = None) -> dict[str, Any] | None:
+        """Envía un comando ``to_bind``. Si ``wait``, espera la respuesta del robot."""
+        await self._ensure_connected()
+        if control != "lock_device":
+            await self._ensure_locked(robot_id)
+        fut = None
+        if wait:
+            fut = asyncio.get_running_loop().create_future()
+            waiter = (robot_id, control, fut)
+            self._robot_waiters.append(waiter)
+        try:
+            await self.request("POST", const.SVC_TO_BIND, {
+                "clientType": "ROBOT",
+                "data": {"control": control, **(data or {})},
+                "targets": [robot_id],
+            })
+            if fut is None:
+                return None
+            try:
+                reply = await asyncio.wait_for(fut, timeout or self._robot_timeout)
+            except asyncio.TimeoutError as err:
+                raise CongaTimeoutError(f"el robot no respondió a {control}") from err
+        finally:
+            if fut is not None and waiter in self._robot_waiters:
+                self._robot_waiters.remove(waiter)
+        result = reply.get("result")
+        if isinstance(result, int) and result != 0:
+            raise CongaRobotError(control, result)
+        return reply
+
+    async def _ensure_locked(self, robot_id: int) -> None:
+        """La app manda ``lock_device`` antes de usar el robot; lo imitamos una vez por conexión."""
+        if robot_id in self._locked or self._user_id is None:
+            return
+        self._locked.add(robot_id)
+        try:
+            await self.send_to_robot(robot_id, "lock_device", {"userid": int(self._user_id)}, timeout=5)
+        except CongaError as err:
+            _LOGGER.debug("lock_device sin respuesta: %s", err)
+
+    def _throttled(self, stamps: dict[int, float], robot_id: int) -> bool:
+        at = stamps.get(robot_id)
+        return at is not None and time.monotonic() - at < self._min_query_interval
+
+    async def get_status(self, robot_id: int, *, force: bool = False) -> RobotStatus:
+        """Estado del robot. Si hay uno de hace menos de ``min_query_interval`` s, lo reutiliza."""
+        if not force and robot_id in self.status and self._throttled(self._status_at, robot_id):
+            return self.status[robot_id]
+        self._status_at[robot_id] = time.monotonic()
+        reply = await self.send_to_robot(robot_id, "get_status", dict(const.DEVICE_CTRL_BASE))
+        if reply and "workMode" in reply:
+            st = RobotStatus.from_push(reply, robot_id)
+            self.status[robot_id] = st
+            return st
+        if robot_id in self.status:
+            return self.status[robot_id]
+        raise CongaError("el robot no devolvió estado")
+
+    async def get_map(self, robot_id: int, *, force: bool = False, timeout: float = 20.0) -> RobotMap:
+        """Mapa en vivo (con estancias). Solo devuelve mapas válidos; si no llega, lanza error."""
+        if not force and robot_id in self.maps and self._throttled(self._map_at, robot_id):
+            return self.maps[robot_id]
+        self._map_at.setdefault(robot_id, 0.0)
+        frame = await self._request_frame(robot_id, FRAME_LIVE_MAP, "get_map", {
+            "start_index": 0, "end_index": 0, "taskid": 0, "mask": 1, "mapid": 0, "type": 0,
+            "maplist": None,
+        }, timeout)
+        m = frame.maps[0] if frame.maps else None
+        if m is None or not m.is_valid():
+            raise CongaError("el robot envió un mapa vacío")
+        self.maps[robot_id] = m
+        self._map_at[robot_id] = time.monotonic()
+        return m
+
+    async def get_saved_maps(self, robot_id: int, map_ids: Iterable[int], *, timeout: float = 20.0) -> list[RobotMap]:
+        """Mapas guardados (memoria) por id."""
+        frame = await self._request_frame(robot_id, FRAME_SAVED_MAPS, "getMapAll", {
+            "start_index": 0, "end_index": 0, "taskid": 0, "mask": 0, "mapid": 0, "type": 0,
+            "maplist": [{"map_id": int(i)} for i in map_ids],
+        }, timeout)
+        return [m for m in frame.maps if m.is_valid()]
+
+    async def _request_frame(self, robot_id: int, ftype: int, control: str, data: dict[str, Any],
+                             timeout: float) -> Frame:
+        await self._ensure_connected()
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        waiter = (robot_id, ftype, fut)
+        self._frame_waiters.append(waiter)
+        try:
+            await self.send_to_robot(robot_id, control, data, wait=False)
+            return await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError as err:
+            raise CongaTimeoutError(f"el robot no envió el mapa ({control})") from err
+        finally:
+            if waiter in self._frame_waiters:
+                self._frame_waiters.remove(waiter)
+
+    async def get_rooms(self, robot_id: int) -> list[Room]:
+        m = self.maps.get(robot_id) or await self.get_map(robot_id)
+        return m.rooms
+
+    async def get_room_preferences(self, robot_id: int) -> dict[int, dict[str, Any]]:
+        """Potencia/agua/doble pasada por estancia, copiadas de las programaciones del robot."""
+        if robot_id not in self._room_prefs:
+            await self.send_to_robot(robot_id, "getOrder6090", dict(const.DEVICE_CTRL_BASE))
+        return self._room_prefs.get(robot_id, {})
+
+    async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
+                          wind_power: int | None = None, water_level: int | None = None,
+                          twice_clean: bool | None = None) -> None:
+        """Limpia las estancias indicadas (todas si ``room_ids`` es None) con ``setRoomCleanPlan``.
+
+        Es lo que hace la app con "limpieza única" (con todas las estancias). Mandar solo
+        algunas no se ha podido verificar con la app: ver API.md §5.4.
+        """
+        rooms = await self.get_rooms(robot_id)
+        by_id = {r.room_id: r for r in rooms}
+        if room_ids is None:
+            selected = rooms
+        else:
+            ids = [int(i) for i in room_ids]
+            unknown = [i for i in ids if i not in by_id]
+            if unknown:
+                valid = ", ".join(f"{r.room_id} ({r.name})" for r in rooms)
+                raise CongaError(f"estancias desconocidas: {unknown}. Válidas: {valid}")
+            selected = [by_id[i] for i in dict.fromkeys(ids)]
+        if not selected:
+            raise CongaError("no hay estancias que limpiar")
+        try:
+            prefs = await self.get_room_preferences(robot_id)
+        except CongaError as err:
+            _LOGGER.debug("Sin preferencias por estancia (%s); se usan las de por defecto", err)
+            prefs = {}
+        order = build_room_clean_order(selected, prefs, wind_power=wind_power,
+                                       water_level=water_level, twice_clean=twice_clean)
+        await self.send_to_robot(robot_id, "setRoomCleanPlan", {"order": order})
+
+    async def clean_all(self, robot_id: int) -> None:
+        """Limpieza única de toda la casa, como el botón de la app."""
+        await self.clean_rooms(robot_id, None)
+
+    async def set_mode(self, robot_id: int, mode_type: int, value: int) -> dict[str, Any] | None:
+        data = dict(const.DEVICE_CTRL_BASE)
+        data.update(type=mode_type, value=value)
+        return await self.send_to_robot(robot_id, "set_mode", data)
+
+    async def pause(self, robot_id: int) -> None:
+        await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_PAUSE)
+
+    async def resume(self, robot_id: int) -> None:
+        await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_START)
+
+    async def stop(self, robot_id: int) -> None:
+        """Sin verificar en captura (API.md §5.2)."""
+        await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_STOP)
+
+    async def return_to_base(self, robot_id: int) -> None:
+        await self.set_mode(robot_id, const.MODE_TYPE_DOCK, const.MODE_VALUE_START)
+
+
+def build_room_clean_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any]] | None = None, *,
+                           wind_power: int | None = None, water_level: int | None = None,
+                           twice_clean: bool | None = None) -> dict[str, Any]:
+    """Orden ``setRoomCleanPlan`` idéntica a la de la app (API.md §5.3)."""
+    prefs = prefs or {}
+    room_per = []
+    for r in rooms:
+        p = prefs.get(r.room_id, {})
+        room_per.append({
+            "carpet": p.get("carpet", 0),
+            "cleanmode": p.get("cleanmode", 0),
+            "isDone": False,
+            "isExist": False,
+            "isExpland": False,
+            "room_id": r.room_id,
+            "room_material": 0,
+            "room_name": r.name,
+            "room_type": p.get("room_type", 0),
+            "sweep_mode": 0,
+            "twiceclean": int(twice_clean) if twice_clean is not None
+            else p.get("twiceclean", const.DEFAULT_TWICE_CLEAN),
+            "waterlevel": water_level if water_level is not None
+            else p.get("waterlevel", const.DEFAULT_WATER_LEVEL),
+            "windpower": wind_power if wind_power is not None
+            else p.get("windpower", const.DEFAULT_WIND_POWER),
+        })
+    return {"arealist": [], "day_time": 0, "enable": 0, "mapid": 0, "orderid": 0, "repeat": 0,
+            "roomPer": room_per, "virwallList": [], "weekday": 0}
+
+
+def _parse_id_list(value: Any) -> list[int]:
+    """``BIND_LIST`` llega como texto JSON (``'["123"]'``); acepta también lista o "1,2"."""
+    value = _maybe_json(value)
+    if isinstance(value, (str, int)):
+        value = str(value).split(",")
+    out: list[int] = []
+    for x in value or []:
+        s = str(x).strip().strip('"')
+        if s.isdigit():
+            out.append(int(s))
+    return out
+
+
+def _prefs_from_orders(orders: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    prefs: dict[int, dict[str, Any]] = {}
+    for order in orders:
+        for r in order.get("roomPer") or []:
+            try:
+                rid = int(r.get("room_id"))
+            except (TypeError, ValueError):
+                continue
+            prefs.setdefault(rid, r)
+    return prefs

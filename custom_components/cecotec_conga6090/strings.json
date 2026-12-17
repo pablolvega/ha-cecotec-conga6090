@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cecotec Conga 6090",
+        "description": "Sign in with your Cecotec (Conga app) account. Tip: use a separate account shared with the robot, so Home Assistant and the phone app don't log each other out.",
+        "data": {"username": "Email", "password": "Password"}
+      },
+      "robot": {"title": "Choose the robot", "data": {"robot_id": "Robot"}},
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The session of {username} is no longer valid. Enter the password again.",
+        "data": {"password": "Password"}
+      }
+    },
+    "error": {
+      "invalid_auth": "Wrong email or password.",
+      "cannot_connect": "Could not connect to the Cecotec cloud.",
+      "no_robots": "This account has no linked robots.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This robot is already configured.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {"scan_interval": "Status query interval"},
+        "data_description": {"scan_interval": "Between 30 and 60 seconds. Changes reported by the robot arrive instantly anyway."}
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "name": "Status",
+        "state": {"docked": "Docked", "idle": "Idle", "cleaning": "Cleaning", "paused": "Paused", "returning": "Returning to dock", "unknown": "Unknown"}
+      },
+      "clean_time": {"name": "Cleaning time"},
+      "clean_area": {"name": "Cleaned area"},
+      "fault_code": {"name": "Status code"}
+    },
+    "button": {
+      "clean_room": {"name": "Clean {room}"},
+      "refresh_map": {"name": "Refresh map"}
+    },
+    "image": {"map": {"name": "Map"}}
+  }
+}

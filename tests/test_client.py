@@ -1,0 +1,212 @@
+"""Pruebas del cliente contra un servidor WebSocket simulado (sin tocar Cecotec)."""
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import aiohttp
+import pytest
+
+from conga6090 import (
+    EVENT_KICKED,
+    EVENT_MAP,
+    EVENT_STATUS,
+    CongaAuthError,
+    CongaClient,
+    CongaError,
+    const,
+)
+from tests.fakes import PASSWORD, ROBOT_ID, TOKEN, USER_ID, USERNAME, FakeCloud
+
+Body = Callable[[FakeCloud, aiohttp.ClientSession], Awaitable[None]]
+
+
+def run(body: Body) -> FakeCloud:
+    async def main() -> FakeCloud:
+        cloud = FakeCloud()
+        await cloud.start()
+        try:
+            async with aiohttp.ClientSession() as http:
+                await asyncio.wait_for(body(cloud, http), 15)
+        finally:
+            await cloud.stop()
+        return cloud
+
+    return asyncio.run(main())
+
+
+def sent(cloud: FakeCloud, service: str) -> list[dict[str, Any]]:
+    return [json.loads(r["content"]) if r["content"] else None
+            for r in cloud.requests if r["service"].split("?")[0] == service]
+
+
+def test_login_with_password_then_token() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            assert c.connected and c.token == TOKEN and c.user_id == USER_ID
+            assert c.bind_list == [ROBOT_ID]
+        # Segunda vez, solo con el token: no necesita contraseña
+        async with CongaClient(http, USERNAME, token=TOKEN, user_id=USER_ID, ws_url=cloud.url) as c:
+            assert c.connected
+
+    cloud = run(body)
+    assert cloud.logins == {"password": 1, "token": 1}
+    login = sent(cloud, const.SVC_LOGIN)[0]
+    assert login["factoryId"] == 1003 and login["projectType"] == "android-es.cecotec.s6090"
+    tok = sent(cloud, const.SVC_LOGIN_TOKEN)[0]
+    assert tok["factoryId"] == "1003" and tok["lang"] == "es" and tok["userId"] == USER_ID
+
+
+def test_bad_password_and_expired_token() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        with pytest.raises(CongaAuthError):
+            await CongaClient(http, USERNAME, "mala", ws_url=cloud.url).connect()
+        # token caducado y sin contraseña -> error de autenticación (la CLI pedirá la contraseña)
+        with pytest.raises(CongaAuthError):
+            await CongaClient(http, USERNAME, token="viejo", user_id=USER_ID, ws_url=cloud.url).connect()
+        # token caducado con contraseña -> vuelve a entrar con contraseña
+        c = CongaClient(http, USERNAME, PASSWORD, token="viejo", user_id=USER_ID, ws_url=cloud.url)
+        await c.connect()
+        assert c.token == TOKEN
+        await c.close()
+
+    run(body)
+
+
+def test_devices_status_and_history() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            devices = await c.get_devices()
+            assert devices[0].robot_id == ROBOT_ID and devices[0].online
+            st = await c.get_status(ROBOT_ID)
+            assert st.state == "docked" and st.battery == 100
+            # Segunda consulta dentro de 30 s: se reutiliza, sin pedir al robot
+            await c.get_status(ROBOT_ID)
+            hist = await c.get_history(ROBOT_ID)
+            assert hist[0].duration_min == 50
+
+    cloud = run(body)
+    controls = [cmd["control"] for cmd in cloud.commands]
+    assert controls == ["lock_device", "get_status"]
+    assert cloud.commands[0]["userid"] == USER_ID
+    status_req = cloud.commands[1]
+    assert status_req == {"control": "get_status", **const.DEVICE_CTRL_BASE}
+    q = [r["service"] for r in cloud.requests if r["service"].startswith(const.SVC_HISTORY)][0]
+    assert f"robotId={ROBOT_ID}" in q and "pageSize=2000" in q
+
+
+def test_map_rooms_and_pose() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            events: list[str] = []
+            c.add_listener(lambda ev, rid, data: events.append(ev))
+            m = await c.get_map(ROBOT_ID)
+            assert [r.name for r in m.rooms] == ["Salón", "Cocina"]
+            assert c.poses[ROBOT_ID].phi == pytest.approx(0.3)
+            assert [r.room_id for r in await c.get_rooms(ROBOT_ID)] == [10, 11]
+            saved = await c.get_saved_maps(ROBOT_ID, [99])
+            assert saved[0].map_id == 99
+            assert EVENT_MAP in events
+
+    cloud = run(body)
+    get_map = next(cmd for cmd in cloud.commands if cmd["control"] == "get_map")
+    assert get_map == {"control": "get_map", "start_index": 0, "end_index": 0, "taskid": 0,
+                       "mask": 1, "mapid": 0, "type": 0, "maplist": None}
+
+
+def test_empty_map_is_rejected_and_cache_kept() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url, min_query_interval=0) as c:
+            good = await c.get_map(ROBOT_ID)
+            cloud.send_empty_map = True
+            with pytest.raises(CongaError):
+                await c.get_map(ROBOT_ID, timeout=1)
+            assert c.maps[ROBOT_ID] is good  # el último mapa bueno sigue ahí
+
+    run(body)
+
+
+def test_clean_rooms_payload() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.clean_rooms(ROBOT_ID, [11, 10])
+            await c.clean_all(ROBOT_ID)
+            with pytest.raises(CongaError, match="desconocidas"):
+                await c.clean_rooms(ROBOT_ID, [55])
+
+    cloud = run(body)
+    plans = [cmd for cmd in cloud.commands if cmd["control"] == "setRoomCleanPlan"]
+    assert len(plans) == 2
+    order = plans[0]["order"]
+    assert {k: v for k, v in order.items() if k != "roomPer"} == {
+        "arealist": [], "day_time": 0, "enable": 0, "mapid": 0, "orderid": 0, "repeat": 0,
+        "virwallList": [], "weekday": 0}
+    assert [r["room_id"] for r in order["roomPer"]] == [11, 10]
+    # Estancia 10: preferencias copiadas de la programación; 11: valores por defecto
+    r11, r10 = order["roomPer"]
+    assert (r10["windpower"], r10["waterlevel"], r10["twiceclean"]) == (1, 20, 1)
+    assert (r11["windpower"], r11["waterlevel"], r11["twiceclean"]) == (2, 10, 0)
+    assert set(r10) == {"carpet", "cleanmode", "isDone", "isExist", "isExpland", "room_id",
+                        "room_material", "room_name", "room_type", "sweep_mode", "twiceclean",
+                        "waterlevel", "windpower"}
+    assert [r["room_id"] for r in plans[1]["order"]["roomPer"]] == [10, 11]
+    # getOrder6090 solo una vez (se cachea)
+    assert sum(cmd["control"] == "getOrder6090" for cmd in cloud.commands) == 1
+
+
+def test_set_mode_commands() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.pause(ROBOT_ID)
+            await c.resume(ROBOT_ID)
+            await c.return_to_base(ROBOT_ID)
+            await c.stop(ROBOT_ID)
+
+    cloud = run(body)
+    modes = [(cmd["type"], cmd["value"], cmd["ctrltype"]) for cmd in cloud.commands
+             if cmd["control"] == "set_mode"]
+    assert modes == [(0, 2, -1), (0, 1, -1), (3, 1, -1), (0, 0, -1)]
+
+
+def test_status_push_and_kick_out_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(const, "RECONNECT_MIN_DELAY", 0.05)
+    monkeypatch.setattr(const, "RECONNECT_AFTER_KICK", 0.3)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url, auto_reconnect=True)
+        events: list[str] = []
+        c.add_listener(lambda ev, rid, data: events.append(ev))
+        await c.connect()
+        await cloud.push_status(workMode=1, chargeStatus=0)
+        for _ in range(50):
+            if ROBOT_ID in c.status:
+                break
+            await asyncio.sleep(0.02)
+        assert c.status[ROBOT_ID].state == "cleaning" and EVENT_STATUS in events
+        await cloud.kick_out()
+        await asyncio.sleep(0.05)
+        # Justo después del kick_out no se reconecta al consultar: hay que esperar
+        with pytest.raises(CongaError, match="reintentará"):
+            await c.get_devices()
+        assert cloud.connections == 1
+        for _ in range(100):
+            if cloud.connections == 2 and c.connected:
+                break
+            await asyncio.sleep(0.02)
+        assert EVENT_KICKED in events and c.connected
+        await c.close()
+
+    cloud = run(body)
+    # Reconectó con el token, sin volver a mandar la contraseña
+    assert cloud.logins == {"password": 1, "token": 1}
+
+
+def test_parse_bind_list_formats() -> None:
+    from conga6090.client import _parse_id_list
+
+    assert _parse_id_list('["137"]') == [137]  # formato real
+    assert _parse_id_list(["137", 8]) == [137, 8]
+    assert _parse_id_list("137,8") == [137, 8]
+    assert _parse_id_list(None) == []

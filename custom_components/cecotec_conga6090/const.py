@@ -1,0 +1,29 @@
+"""Constantes de la integración Cecotec Conga 6090."""
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "cecotec_conga6090"
+MANUFACTURER: Final = "Cecotec"
+
+CONF_TOKEN: Final = "token"
+CONF_USER_ID: Final = "user_id"
+CONF_ROBOT_ID: Final = "robot_id"
+CONF_SCAN_INTERVAL: Final = "scan_interval"
+
+# El usuario pidió consultar cada 30–60 s, nunca más a menudo.
+MIN_SCAN_INTERVAL: Final = 30
+MAX_SCAN_INTERVAL: Final = 60
+DEFAULT_SCAN_INTERVAL: Final = 60
+
+# Mapa: con el robot parado no cambia; se pide al arrancar, al acabar una limpieza y,
+# como mucho, cada hora. Mientras limpia llega solo (push) cada ~10 s.
+MAP_REFRESH_IDLE: Final = timedelta(hours=1)
+MAP_STALE_WHILE_CLEANING: Final = timedelta(minutes=2)
+
+STORAGE_VERSION: Final = 1
+STORAGE_SAVE_DELAY: Final = 30  # s
+
+COMMAND_CLEAN_ROOMS: Final = "clean_rooms"
+COMMAND_REFRESH_MAP: Final = "refresh_map"

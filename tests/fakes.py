@@ -1,0 +1,214 @@
+"""Utilidades de prueba: codificador protobuf mínimo y servidor WebSocket simulado.
+
+No usan datos reales: mapa sintético, ids y credenciales de prueba.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import struct
+import zlib
+from typing import Any
+
+from aiohttp import WSMsgType, web
+
+ROBOT_ID = 4242
+USER_ID = 777
+USERNAME = "prueba@example.invalid"
+PASSWORD = "clave-de-prueba"
+TOKEN = "token-de-prueba"
+
+
+# ---------------------------------------------------------------- protobuf
+
+def _varint(v: int) -> bytes:
+    v &= (1 << 64) - 1
+    out = bytearray()
+    while True:
+        b = v & 0x7F
+        v >>= 7
+        if v:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def f_int(num: int, v: int) -> bytes:
+    return _varint(num << 3) + _varint(v)
+
+
+def f_float(num: int, v: float) -> bytes:
+    return _varint(num << 3 | 5) + struct.pack("<f", v)
+
+
+def f_bytes(num: int, b: bytes) -> bytes:
+    return _varint(num << 3 | 2) + _varint(len(b)) + b
+
+
+def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True) -> bytes:
+    """Mapa 40x40: pared alrededor, estancia 10 a la izquierda, 11 a la derecha (limpiada)."""
+    grid = bytearray(size * size)
+    for y in range(5, 35):
+        for x in range(5, 35):
+            edge = x in (5, 34) or y in (5, 34)
+            grid[y * size + x] = 255 if edge else (10 if x < 20 else 61)
+    head = (f_int(1, map_id) + f_int(2, size) + f_int(3, size) + f_float(4, -1.0) + f_float(5, -1.0)
+            + f_float(6, 1.0) + f_float(7, 1.0) + f_float(8, 0.05))
+    room10 = f_int(1, 10) + f_bytes(2, "Salón".encode()) + f_bytes(8, f_float(1, -0.4) + f_float(2, 0.0))
+    room11 = f_int(1, 11) + f_bytes(2, "Cocina".encode()) + f_bytes(8, f_float(1, 0.4) + f_float(2, 0.0))
+    charger = f_float(1, 0.0) + f_float(2, -0.6) + f_float(3, 0.0)
+    pose = f_int(1, 1) + f_int(2, 1) + f_float(3, 0.2) + f_float(4, 0.2) + f_float(5, 1.0)
+    path = f_int(1, 1) + b"".join(
+        f_bytes(2, f_int(1, 1) + f_float(2, x / 10) + f_float(3, -0.5 + x / 20)) for x in range(-5, 6))
+    return (f_int(1, 0 if live else 3) + f_bytes(3, head) + f_bytes(4, f_bytes(1, bytes(grid)))
+            + f_bytes(6, path) + f_bytes(7, charger) + f_bytes(8, pose)
+            + f_bytes(12, room10) + f_bytes(12, room11))
+
+
+def frame(ftype: int, payload: bytes, robot_id: int = ROBOT_ID, seq: int = 1) -> bytes:
+    topic = b"sweeper-map/syn"
+    return (bytes([1]) + struct.pack(">H", len(topic)) + topic + bytes([ftype])
+            + seq.to_bytes(3, "big") + struct.pack(">II", robot_id, len(payload)) + payload)
+
+
+def live_map_frame(**kw: Any) -> bytes:
+    return frame(1, zlib.compress(make_robot_map(**kw)))
+
+
+def saved_maps_frame(map_id: int = 99) -> bytes:
+    body = zlib.compress(make_robot_map(map_id=map_id, live=False))
+    return frame(3, struct.pack("<I", 1) + struct.pack("<II", map_id, len(body)) + body)
+
+
+def pose_frame(x: float, y: float, phi: float) -> bytes:
+    return frame(0, struct.pack("<II", 0, 5) + b"\x00" + struct.pack("<fff", x, y, phi))
+
+
+STATUS = {
+    "dustBox_type": 1, "workMode": 0, "cleaning_roomId": 0, "repeatClean": 0, "battary": 200,
+    "mop_type": 0, "areaCleanFlag": 1, "current_map_name": "Casa", "control": "status",
+    "map_head_id": 99, "chargeStatus": 1, "type": 3, "cleanSize": 0, "cleanTime": 0,
+    "faultCode": 2105, "waterlevel": 10, "house_name": "Casa", "map_count": 1, "did": ROBOT_ID,
+}
+
+
+# ---------------------------------------------------------------- servidor simulado
+
+class FakeCloud:
+    """Imita el WebSocket de 3irobotix con el comportamiento visto en las capturas."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.commands: list[dict[str, Any]] = []
+        self.logins = {"password": 0, "token": 0}
+        self.valid_tokens = {TOKEN}
+        self.connections = 0
+        self.send_empty_map = False
+        self.sockets: list[web.WebSocketResponse] = []
+        self.app = web.Application()
+        self.app.router.add_get("/", self.handler)
+        self.runner: web.AppRunner | None = None
+        self.url = ""
+
+    async def start(self) -> None:
+        self.runner = web.AppRunner(self.app)
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+        self.url = f"ws://127.0.0.1:{port}/"
+
+    async def stop(self) -> None:
+        for ws in self.sockets:
+            await ws.close()
+        if self.runner:
+            await self.runner.cleanup()
+
+    async def kick_out(self) -> None:
+        ws = self.sockets[-1]
+        await ws.send_str(json.dumps({"tag": "kick_out", "content": "1"}))
+        await ws.close(code=1006)
+
+    async def push_status(self, **changes: Any) -> None:
+        await self.sockets[-1].send_str(json.dumps(
+            {"tag": "sweeper-transmit/to_bind", "content": {**STATUS, **changes}}))
+
+    async def handler(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        self.connections += 1
+        self.sockets.append(ws)
+        authed = False
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            o = json.loads(msg.data)
+            self.requests.append(o)
+            content = json.loads(o["content"]) if o["content"] else None
+            svc = o["service"].split("?")[0]
+
+            async def reply(result: Any, code: int = 0) -> None:
+                await ws.send_str(json.dumps({"code": code, "traceId": o["traceId"],
+                                              "service": svc, "result": result}))
+
+            if svc == "sweeper-app-user/auth/login":
+                if content["username"] == USERNAME and content["password"] == PASSWORD:
+                    self.logins["password"] += 1
+                    authed = True
+                    await reply({"data": {"AUTH": TOKEN, "BIND_LIST": json.dumps([str(ROBOT_ID)])},
+                                 "clientType": "PHONE", "id": str(USER_ID)})
+                else:
+                    await reply(None, code=1)
+            elif svc == "sweeper-app-user/auth/login_token":
+                if content["token"] in self.valid_tokens and content["userId"] == USER_ID:
+                    self.logins["token"] += 1
+                    authed = True
+                    await reply({"data": {"BIND_LIST": json.dumps([str(ROBOT_ID)])}, "clientType": "PHONE",
+                                 "id": str(USER_ID)})
+                else:
+                    await reply(None, code=2)
+            elif not authed:
+                await reply(None, code=401)
+            elif svc == "sweeper-robot-center/app/get_user_bind":
+                await reply([{"robotId": str(ROBOT_ID), "nickname": "Conga", "modeType": "CRL30S",
+                              "versions": [{"versionName": "S3.5.32"}], "status": 1,
+                              "stats": {"data": STATUS}}])
+            elif svc == "sweeper-report/app/sweeping_info":
+                await reply({"total": "1", "data": [{"beginTime": 1_700_000_000, "endTime": 1_700_003_000,
+                                                     "cleanTime": 50, "totalArea": 2880, "taskStatus": 1,
+                                                     "sweepImgUrl": "oss/x.png"}]})
+            elif svc == "sweeper-transmit/transmit/to_bind":
+                await reply(True)
+                await self._robot(ws, content["data"], content["targets"][0])
+        return ws
+
+    async def _robot(self, ws: web.WebSocketResponse, data: dict[str, Any], robot_id: int) -> None:
+        self.commands.append(data)
+        control = data["control"]
+        await asyncio.sleep(0.01)
+
+        async def push(content: dict[str, Any]) -> None:
+            await ws.send_str(json.dumps({"tag": "sweeper-transmit/to_bind",
+                                          "content": {**content, "did": robot_id}}))
+
+        if control == "get_status":
+            await push({**STATUS, "control": "get_status"})
+        elif control == "get_map":
+            await push({"result": 0, "control": "get_map", "type": 0})
+            if self.send_empty_map:
+                await ws.send_bytes(frame(1, zlib.compress(b"")))
+            else:
+                await ws.send_bytes(pose_frame(0.1, 0.2, 0.3))
+                await ws.send_bytes(live_map_frame())
+        elif control == "getMapAll":
+            await push({"result": 0, "control": "getMapAll"})
+            await ws.send_bytes(saved_maps_frame())
+        elif control == "getOrder6090":
+            await push({"control": "getOrder6090", "orders": [{"roomPer": [
+                {"room_id": 10, "room_name": "Salón", "windpower": 1, "waterlevel": 20, "twiceclean": 1,
+                 "carpet": 0, "cleanmode": 0, "room_type": 0}]}]})
+        elif control == "set_mode":
+            await push({"result": 0, "control": "set_mode", "value": data["value"], "ctrltype": 1})
+        else:
+            await push({"result": 0, "control": control})

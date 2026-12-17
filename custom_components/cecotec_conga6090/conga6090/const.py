@@ -1,0 +1,66 @@
+"""Constantes del protocolo (ver API.md)."""
+from __future__ import annotations
+
+DISCOVERY_URL = "https://cecotec-ota.3irobotix.net:8001/service-publish/open/upgrade/try_upgrade"
+DEFAULT_WS_URL = "wss://tcp-cecotec.3irobotix.net:9090"
+DEFAULT_HISTORY_IMAGE_URL = "http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad"
+
+# Identidad de la app oficial 1.8.0
+FACTORY_ID = 1003
+APP_VERSION_CODE = 10800
+APP_VERSION_NAME = "1.8.0"
+PROJECT_TYPE = "android-es.cecotec.s6090"
+DEFAULT_LANG = "es"
+
+# Servicios
+SVC_LOGIN = "sweeper-app-user/auth/login"
+SVC_LOGIN_TOKEN = "sweeper-app-user/auth/login_token"
+SVC_LOGOUT = "sweeper-app-user/auth/logout"
+SVC_USER_BIND = "sweeper-robot-center/app/get_user_bind"
+SVC_TO_BIND = "sweeper-transmit/transmit/to_bind"
+SVC_HISTORY = "sweeper-report/app/sweeping_info"
+
+TAG_TO_BIND = "sweeper-transmit/to_bind"
+TAG_KICK_OUT = "kick_out"
+
+# workMode
+WORK_MODE_IDLE = 0
+WORK_MODE_CLEANING = 1
+WORK_MODE_PAUSED = 4
+WORK_MODE_RETURNING = 5
+WORK_MODE_RESUMING = 10
+
+# set_mode: campo "type"
+MODE_TYPE_CLEAN = 0
+MODE_TYPE_DOCK = 3
+# set_mode: campo "value"
+MODE_VALUE_STOP = 0
+MODE_VALUE_START = 1
+MODE_VALUE_PAUSE = 2
+
+# Plantilla de los comandos "DeviceCtrl" (get_status, set_mode, getOrder6090...)
+DEVICE_CTRL_BASE = {
+    "begin_time": 1,
+    "ctrltype": -1,
+    "end_time": 1,
+    "isSave": -1,
+    "is_open": -1,
+    "mapid": 0,
+    "operation": 0,
+    "result": -1,
+    "type": -1,
+    "value": -1,
+    "voiceMode": -1,
+    "volume": -1,
+}
+
+# Preferencias por defecto de una estancia (si no hay programación de la que copiarlas)
+DEFAULT_WIND_POWER = 2
+DEFAULT_WATER_LEVEL = 10
+DEFAULT_TWICE_CLEAN = 0
+
+# Uso razonable de la nube
+MIN_QUERY_INTERVAL = 30.0  # segundos entre consultas de estado/mapa al robot
+RECONNECT_MIN_DELAY = 10.0
+RECONNECT_MAX_DELAY = 300.0
+RECONNECT_AFTER_KICK = 60.0  # tras kick_out (otra sesión con la misma cuenta)

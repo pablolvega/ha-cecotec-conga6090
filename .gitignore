@@ -1,0 +1,41 @@
+# --- Secretos y capturas: NUNCA a git ---
+captures/
+*.flow
+*.mitm
+*.har
+*.pcap
+*.pcapng
+secrets/
+*.token
+tokens*.json
+credentials*.json
+.env
+.env.*
+
+# APKs originales y parcheados
+apk/
+*.apk
+*.apks
+*.xapk
+
+# Certificados del proxy
+*.pem
+*.cer
+*.crt
+*.p12
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Varios
+.DS_Store
+Thumbs.db
+
+# Mapas generados por la CLI (contienen el plano de la casa)
+mapa*.png
