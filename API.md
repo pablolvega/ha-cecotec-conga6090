@@ -468,12 +468,14 @@ una existente):
               "isDone":false,"isExist":false,"isExpland":false}]}}}
 ```
 
+Verificado con el robot real (crear un plan desactivado, leerlo con `getOrder6090` y borrarlo). ✅
+
 Borrar: `{"control":"deleteOrder6090","orderid":<id>}`. El robot contesta con un push del mismo
 `control` (y `result`); la app vuelve a pedir `getOrder6090`.
 
 - `windpower`: 0–3 (la app propone 1, 2 o 3). `waterlevel`: 0 sin fregar, 10–13 de menos a más.
 
-### 7.4 Nombre de las estancias (`setPlanData6090`) 🔎
+### 7.4 Nombre de las estancias (`setPlanData6090`) ✅
 
 La app (`ActivityCleanPlan.saveCleanPlan` → `MasterRequest.userSelectMapPlan6090`) reenvía el
 plan del mapa entero: todas las estancias con su nombre, tipo y material, y las paredes
@@ -488,7 +490,8 @@ virtuales:
 Los datos salen del mapa (`roomDataInfo`: `roomName`, `roomTypeId`, `meterialId`, `cleanState`;
 `houseInfos[].maps[].mapName`). La librería solo lo manda si el mapa no tiene paredes virtuales
 ni zonas prohibidas (`virtualWalls`, `areasInfo`), porque su conversión a `virwallList` no está
-verificada: reenviar la lista vacía las borraría.
+verificada: reenviar la lista vacía las borraría. Verificado con el robot real (renombrar una
+estancia, releer el mapa y devolverle su nombre).
 
 ### 7.3 Historial ✅
 
