@@ -81,13 +81,13 @@ Contraseña y sesión:
 
 ### Instalar (tienda de integraciones / HACS, como repositorio personalizado)
 
-1. Sube este repositorio a GitHub. Puede ser privado si tu Home Assistant tiene acceso a él.
-2. En Home Assistant, abre la tienda de integraciones (HACS).
-3. Menú ⋮ → **Repositorios personalizados** → pega la URL del repositorio, categoría
-   **Integración** → **Añadir**.
-4. Busca **Cecotec Conga 6090** → **Descargar**.
-5. Reinicia Home Assistant.
-6. **Ajustes → Dispositivos y servicios → Añadir integración → Cecotec Conga 6090** y escribe
+1. En Home Assistant, abre la tienda de integraciones (HACS).
+2. Menú ⋮ → **Repositorios personalizados** → pega
+   `https://github.com/pablolvega/ha-cecotec-conga6090`, categoría **Integración** → **Añadir**.
+   (La tienda solo ve repositorios públicos.)
+3. Busca **Cecotec Conga 6090** → **Descargar**.
+4. Reinicia Home Assistant.
+5. **Ajustes → Dispositivos y servicios → Añadir integración → Cecotec Conga 6090** y escribe
    el correo y la contraseña de tu cuenta Cecotec. La contraseña solo se escribe ahí: queda
    guardada en la configuración interna de HA, no en este repositorio.
 

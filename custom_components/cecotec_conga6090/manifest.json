@@ -3,10 +3,10 @@
   "name": "Cecotec Conga 6090",
   "codeowners": ["@pablolvega"],
   "config_flow": true,
-  "documentation": "https://github.com/pablolvega/conga",
+  "documentation": "https://github.com/pablolvega/ha-cecotec-conga6090",
   "integration_type": "device",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/pablolvega/conga/issues",
+  "issue_tracker": "https://github.com/pablolvega/ha-cecotec-conga6090/issues",
   "loggers": ["custom_components.cecotec_conga6090"],
   "requirements": ["Pillow>=10.1"],
   "version": "0.1.0"
