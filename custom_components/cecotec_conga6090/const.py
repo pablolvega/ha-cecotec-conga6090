@@ -27,3 +27,6 @@ STORAGE_SAVE_DELAY: Final = 30  # s
 
 COMMAND_CLEAN_ROOMS: Final = "clean_rooms"
 COMMAND_REFRESH_MAP: Final = "refresh_map"
+
+# Programaciones del robot: se leen al arrancar y, como mucho, una vez por hora.
+PLANS_REFRESH = timedelta(hours=1)

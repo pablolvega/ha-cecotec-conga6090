@@ -38,7 +38,7 @@ from .exceptions import (
     CongaTimeoutError,
 )
 from .mapdata import FRAME_LIVE_MAP, FRAME_POSE, FRAME_SAVED_MAPS, Frame, Pose, RobotMap, Room, parse_frame
-from .models import CleaningRecord, Device, RobotStatus
+from .models import CleaningPlan, CleaningRecord, Device, RobotStatus
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ EVENT_MAP = "map"
 EVENT_SAVED_MAPS = "saved_maps"
 EVENT_POSE = "pose"
 EVENT_PUSH = "push"
+EVENT_PLANS = "plans"
 
 Listener = Callable[[str, "int | None", Any], None]
 
@@ -121,6 +122,7 @@ class CongaClient:
         self._status_at: dict[int, float] = {}
         self._map_at: dict[int, float] = {}
         self._room_prefs: dict[int, dict[int, dict[str, Any]]] = {}
+        self.plans: dict[int, list[CleaningPlan]] = {}
 
     # ------------------------------------------------------------------ propiedades
 
@@ -334,7 +336,10 @@ class CongaClient:
             self._status_at[robot_id] = time.monotonic()
             self._emit(EVENT_STATUS, robot_id, st)
         elif control == "getOrder6090" and robot_id is not None:
-            self._room_prefs[robot_id] = _prefs_from_orders(c.get("orders") or [])
+            orders = [o for o in c.get("orders") or [] if isinstance(o, dict)]
+            self._room_prefs[robot_id] = _prefs_from_orders(orders)
+            self.plans[robot_id] = [CleaningPlan.from_order(o) for o in orders]
+            self._emit(EVENT_PLANS, robot_id, self.plans[robot_id])
         for item in list(self._robot_waiters):
             rid, ctl, fut = item
             if ctl == control and (robot_id is None or rid == robot_id):
@@ -582,6 +587,12 @@ class CongaClient:
         if robot_id not in self._room_prefs:
             await self.send_to_robot(robot_id, "getOrder6090", dict(const.DEVICE_CTRL_BASE))
         return self._room_prefs.get(robot_id, {})
+
+    async def get_plans(self, robot_id: int) -> list[CleaningPlan]:
+        """Programaciones del robot (``getOrder6090``). Solo lectura: crear o cambiar planes
+        (``setOrder6090``) no está verificado todavía."""
+        await self.send_to_robot(robot_id, "getOrder6090", dict(const.DEVICE_CTRL_BASE))
+        return self.plans.get(robot_id, [])
 
     async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
                           wind_power: int | None = None, water_level: int | None = None,

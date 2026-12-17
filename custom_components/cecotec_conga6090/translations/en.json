@@ -4,13 +4,23 @@
       "user": {
         "title": "Cecotec Conga 6090",
         "description": "Sign in with your Cecotec (Conga app) account. Tip: use a separate account shared with the robot, so Home Assistant and the phone app don't log each other out.",
-        "data": {"username": "Email", "password": "Password"}
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
       },
-      "robot": {"title": "Choose the robot", "data": {"robot_id": "Robot"}},
+      "robot": {
+        "title": "Choose the robot",
+        "data": {
+          "robot_id": "Robot"
+        }
+      },
       "reauth_confirm": {
         "title": "Sign in again",
         "description": "The session of {username} is no longer valid. Enter the password again.",
-        "data": {"password": "Password"}
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -28,8 +38,12 @@
     "step": {
       "init": {
         "title": "Options",
-        "data": {"scan_interval": "Status query interval"},
-        "data_description": {"scan_interval": "Between 30 and 60 seconds. Changes reported by the robot arrive instantly anyway."}
+        "data": {
+          "scan_interval": "Status query interval"
+        },
+        "data_description": {
+          "scan_interval": "Between 30 and 60 seconds. Changes reported by the robot arrive instantly anyway."
+        }
       }
     }
   },
@@ -37,16 +51,53 @@
     "sensor": {
       "state": {
         "name": "Status",
-        "state": {"docked": "Docked", "idle": "Idle", "cleaning": "Cleaning", "paused": "Paused", "returning": "Returning to dock", "unknown": "Unknown"}
+        "state": {
+          "docked": "Docked",
+          "idle": "Idle",
+          "cleaning": "Cleaning",
+          "paused": "Paused",
+          "returning": "Returning to dock",
+          "unknown": "Unknown"
+        }
       },
-      "clean_time": {"name": "Cleaning time"},
-      "clean_area": {"name": "Cleaned area"},
-      "fault_code": {"name": "Status code"}
+      "clean_time": {
+        "name": "Cleaning time"
+      },
+      "clean_area": {
+        "name": "Cleaned area"
+      },
+      "fault_code": {
+        "name": "Status code"
+      },
+      "plans": {
+        "name": "Schedules"
+      },
+      "next_plan": {
+        "name": "Next schedule"
+      }
     },
     "button": {
-      "clean_room": {"name": "Clean {room}"},
-      "refresh_map": {"name": "Refresh map"}
+      "clean_room": {
+        "name": "Clean {room}"
+      },
+      "refresh_map": {
+        "name": "Refresh map"
+      }
     },
-    "image": {"map": {"name": "Map"}}
+    "image": {
+      "map": {
+        "name": "Map"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      }
+    },
+    "calendar": {
+      "plans": {
+        "name": "Schedules"
+      }
+    }
   }
 }

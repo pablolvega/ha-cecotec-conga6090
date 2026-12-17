@@ -19,9 +19,11 @@ from homeassistant.util import dt as dt_util
 from .conga6090 import (
     EVENT_AUTH,
     EVENT_MAP,
+    EVENT_PLANS,
     EVENT_STATUS,
     CongaAuthError,
     CongaClient,
+    CleaningPlan,
     CongaError,
     Device,
     RobotMap,
@@ -29,6 +31,7 @@ from .conga6090 import (
     Room,
 )
 from .const import (
+    PLANS_REFRESH,
     CONF_ROBOT_ID,
     CONF_SCAN_INTERVAL,
     CONF_TOKEN,
@@ -60,6 +63,8 @@ class CongaData:
     rooms: list[Room] = field(default_factory=list)
     device: Device | None = None
     status_from_server: bool = False  # True si el robot no contestó y es el estado guardado en la nube
+    plans: list[CleaningPlan] | None = None  # None = todavía no se han leído
+    plans_updated: datetime | None = None
 
 
 class CongaCoordinator(DataUpdateCoordinator[CongaData]):
@@ -162,6 +167,8 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
             self.async_set_updated_data(replace(self.data, status=payload, status_from_server=False))
         elif event == EVENT_MAP:
             self.async_set_updated_data(self._with_map(self.data, payload))
+        elif event == EVENT_PLANS:
+            self.async_set_updated_data(replace(self.data, plans=list(payload), plans_updated=dt_util.utcnow()))
 
     @callback
     def _persist_token(self, payload: dict[str, Any]) -> None:
@@ -217,7 +224,25 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
             except CongaError as err:
                 # Se mantiene el último mapa válido; se reintentará en la próxima consulta.
                 _LOGGER.debug("No se pudo actualizar el mapa (%s); se conserva el anterior", err)
+        if not from_server and self._need_plans():
+            try:
+                plans = await self.client.get_plans(self.robot_id)
+                data = replace(data, plans=plans, plans_updated=dt_util.utcnow())
+            except CongaError as err:
+                _LOGGER.debug("No se pudieron leer las programaciones (%s)", err)
         return data
+
+    def _need_plans(self) -> bool:
+        """Las programaciones se leen al arrancar y, como mucho, una vez por hora."""
+        updated = self.data.plans_updated
+        return updated is None or dt_util.utcnow() - updated > PLANS_REFRESH
+
+    async def async_refresh_plans(self) -> None:
+        try:
+            plans = await self.client.get_plans(self.robot_id)
+        except CongaError as err:
+            raise UpdateFailed(f"No se pudieron leer las programaciones: {err}") from err
+        self.async_set_updated_data(replace(self.data, plans=plans, plans_updated=dt_util.utcnow()))
 
     # ------------------------------------------------------------------ acciones
 

@@ -11,7 +11,9 @@ from .conga6090 import const as lib_const
 from .const import CONF_TOKEN, CONF_USER_ID
 from .coordinator import CongaConfigEntry, CongaCoordinator
 
-PLATFORMS: list[Platform] = [Platform.VACUUM, Platform.SENSOR, Platform.BUTTON, Platform.IMAGE]
+PLATFORMS: list[Platform] = [
+    Platform.VACUUM, Platform.SENSOR, Platform.BUTTON, Platform.IMAGE, Platform.BINARY_SENSOR, Platform.CALENDAR,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry) -> bool:

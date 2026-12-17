@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -12,11 +14,13 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfArea, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .conga6090 import RobotStatus
-from .coordinator import CongaConfigEntry
+from .coordinator import CongaConfigEntry, CongaCoordinator
 from .entity import CongaEntity
+from .plans import describe, next_run
 
 STATES = ["docked", "idle", "cleaning", "paused", "returning", "unknown"]
 
@@ -68,7 +72,8 @@ SENSORS: tuple[CongaSensorDescription, ...] = (
 async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(CongaSensor(coordinator, d) for d in SENSORS)
+    async_add_entities([*(CongaSensor(coordinator, d) for d in SENSORS),
+                        CongaPlansSensor(coordinator), CongaNextPlanSensor(coordinator)])
 
 
 class CongaSensor(CongaEntity, SensorEntity):
@@ -86,3 +91,53 @@ class CongaSensor(CongaEntity, SensorEntity):
     def native_value(self) -> int | float | str | None:
         status = self.coordinator.data.status
         return self.entity_description.value(status) if status else None
+
+
+class CongaPlansSensor(CongaEntity, SensorEntity):
+    """Número de programaciones activas; la lista completa va en los atributos."""
+
+    _attr_translation_key = "plans"
+    _attr_native_unit_of_measurement = None
+
+    def __init__(self, coordinator: CongaCoordinator) -> None:
+        super().__init__(coordinator, "plans")
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.data.plans is not None
+
+    @property
+    def native_value(self) -> int | None:
+        plans = self.coordinator.data.plans
+        return None if plans is None else sum(p.enabled for p in plans)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"planes": [describe(p) for p in self.coordinator.data.plans or []]}
+
+
+class CongaNextPlanSensor(CongaEntity, SensorEntity):
+    """Cuándo empieza la próxima limpieza programada."""
+
+    _attr_translation_key = "next_plan"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: CongaCoordinator) -> None:
+        super().__init__(coordinator, "next_plan")
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.data.plans is not None
+
+    def _next(self):  # noqa: ANN202
+        return next_run(self.coordinator.data.plans, dt_util.now(), dt_util.get_default_time_zone())
+
+    @property
+    def native_value(self) -> datetime | None:
+        found = self._next()
+        return found[0] if found else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        found = self._next()
+        return describe(found[1]) if found else {}

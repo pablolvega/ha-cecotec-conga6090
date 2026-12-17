@@ -110,12 +110,19 @@ y reinicia.
 | `button.<robot>_limpiar_<estancia>` | Uno por estancia: limpia solo esa |
 | `image.<robot>_mapa` | Mapa con estancias, base, robot y recorrido |
 | `button.<robot>_actualizar_mapa`, `sensor.<robot>_codigo_de_estado` | Diagnóstico |
+| `sensor.<robot>_planes` | Programaciones activas guardadas en el robot; la lista completa (días, hora, estancias, potencia, agua) va en el atributo `planes` |
+| `sensor.<robot>_proximo_plan` | Cuándo empieza la próxima limpieza programada |
+| `calendar.<robot>_planes` | Las programaciones en el calendario de HA |
+| `binary_sensor.<robot>_problema` | Encendido si el robot informa de un código que no es de funcionamiento normal (atributo `codigo`) |
 
 Funcionamiento:
 
 - **Estado:** se consulta cada 60 s (configurable entre 30 y 60 s en *Configurar*). Además,
   los cambios que avisa el robot llegan al momento, sin consultar.
 - **Mapa:** se pide al arrancar, al terminar cada limpieza y, como mucho, cada hora.
+- **Programaciones:** se leen al arrancar y, como mucho, una vez por hora (`getOrder6090`).
+  Son de solo lectura: crearlas o cambiarlas (`setOrder6090`) no está verificado. Ojo: qué
+  día es cada bit de `weekday` está pendiente de confirmar (se supone bit 0 = lunes).
   Mientras limpia, el robot lo envía solo cada ~10 s.
 - **Mapa y estancias de respaldo:** se guarda siempre el último mapa válido y la última
   lista de estancias, también tras reiniciar HA. Un mapa vacío o un error nunca los sustituye.

@@ -9,5 +9,5 @@
   "issue_tracker": "https://github.com/pablolvega/ha-cecotec-conga6090/issues",
   "loggers": ["custom_components.cecotec_conga6090"],
   "requirements": ["Pillow>=10.1"],
-  "version": "0.1.2"
+  "version": "0.1.3"
 }

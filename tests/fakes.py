@@ -226,9 +226,13 @@ class FakeCloud:
             await push({"result": 0, "control": "getMapAll"})
             await ws.send_bytes(saved_maps_frame())
         elif control == "getOrder6090":
-            await push({"control": "getOrder6090", "orders": [{"roomPer": [
-                {"room_id": 10, "room_name": "Salón", "windpower": 1, "waterlevel": 20, "twiceclean": 1,
-                 "carpet": 0, "cleanmode": 0, "room_type": 0}]}]})
+            await push({"control": "getOrder6090", "orders": [
+                {"orderid": 5001, "order_name": "Mañanas", "enable": 1, "repeat": 1, "weekday": 0b0010101,
+                 "day_time": 9 * 60 + 15, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": [
+                     {"room_id": 10, "room_name": "Salón", "windpower": 1, "waterlevel": 20, "twiceclean": 1,
+                      "carpet": 0, "cleanmode": 0, "room_type": 0}]},
+                {"orderid": 5002, "order_name": "Apagado", "enable": 0, "repeat": 1, "weekday": 0b1111111,
+                 "day_time": 20 * 60, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": []}]})
         elif control == "set_mode":
             await push({"result": 0, "control": "set_mode", "value": data["value"], "ctrltype": 1})
         else:

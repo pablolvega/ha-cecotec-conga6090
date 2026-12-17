@@ -332,6 +332,10 @@ existe en el APK, pero la app del 6090 no lo usa. Es una segunda opción si fall
 `setOrder6090` / `deleteOrder6090` (programaciones), `set_quiet_time`, `set_voice`,
 `get_consumables` / `set_consumables`, `get_device_info`, `setSaveMap`, `splitRoom` / `mergeRooms`.
 
+Renombrar estancias: la app lo hace en `RoomEditFragment` / `RoomNameDialog`, con campos
+`room_id_list` y `room_name_list`. El comando exacto no se ha visto: hace falta una captura
+renombrando una estancia.
+
 ---
 
 ## 6. Mapa ✅
@@ -449,7 +453,12 @@ REST aparte para las estancias.
 ```
 
 - `day_time` = minutos desde medianoche (555 = 09:15).
-- `weekday` = máscara de bits de los días (20 = 0b10100).
+- `weekday` = máscara de bits de los días (20 = 0b10100). **Pendiente:** qué día es cada bit.
+  La librería supone bit 0 = lunes (`WEEKDAY_BIT_OF_MONDAY` en `models.py`).
+- `order_name` = nombre del plan.
+- La app arma el JSON de `setOrder6090` concatenando texto (`"orderid":`, `"day_time":`,
+  `"repeat":`, `"weekday":`, `"enable":`), pero el envoltorio exacto no se ha visto: hace falta
+  una captura creando o activando un plan.
 
 ### 7.3 Historial ✅
 

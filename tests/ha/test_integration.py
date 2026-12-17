@@ -62,6 +62,28 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
     assert hass.states.get(_entity(hass, "sensor", "state")).state == "docked"
     image = _entity(hass, "image", "map")
     assert hass.states.get(image).state not in ("unavailable", "unknown")
+
+    # Programaciones (solo lectura) y aviso de fallo
+    plans = hass.states.get(_entity(hass, "sensor", "plans"))
+    assert plans.state == "1"
+    assert [p["nombre"] for p in plans.attributes["planes"]] == ["Mañanas", "Apagado"]
+    assert plans.attributes["planes"][0]["hora"] == "09:15"
+    assert hass.states.get(_entity(hass, "sensor", "next_plan")).state not in ("unavailable", "unknown")
+    calendar = _entity(hass, "calendar", "plans_calendar")
+    assert hass.states.get(calendar).state in ("on", "off")
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    now = dt_util.now()
+    events = await hass.services.async_call(
+        "calendar", "get_events", {"entity_id": calendar, "start_date_time": now.isoformat(),
+                                   "end_date_time": (now + timedelta(days=7)).isoformat()},
+        blocking=True, return_response=True)
+    assert len(events[calendar]["events"]) == 3  # lunes, miércoles y viernes
+    assert events[calendar]["events"][0]["summary"] == "Mañanas: Salón"
+    problem = _entity(hass, "binary_sensor", "problem")
+    assert hass.states.get(problem).state == "off"
     salon = _entity(hass, "button", "clean_room_10")
     _entity(hass, "button", "clean_room_11")
 
@@ -97,6 +119,15 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
         await asyncio.sleep(0.02)
     assert hass.states.get(vacuum).state == "cleaning"
     assert hass.states.get(_entity(hass, "sensor", "battery")).state == "80"
+
+    await cloud.push_status(faultCode=500)
+    for _ in range(50):
+        await hass.async_block_till_done()
+        if hass.states.get(problem).state == "on":
+            break
+        await asyncio.sleep(0.02)
+    assert hass.states.get(problem).state == "on"
+    assert hass.states.get(problem).attributes["codigo"] == 500
 
     # Mapa en PNG
     from homeassistant.components.image import async_get_image

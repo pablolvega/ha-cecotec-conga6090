@@ -137,3 +137,54 @@ class CleaningRecord:
             image_path=d.get("sweepImgUrl") or "",
             raw=d,
         )
+
+
+# Bits de ``weekday`` en las programaciones: bit 0 = lunes … bit 6 = domingo.
+# PENDIENTE DE CONFIRMAR con un plan cuyos días se conozcan (API.md §7.2).
+WEEKDAY_BIT_OF_MONDAY = 0
+
+# faultCode que no son fallos: limpiando, reanudando, yendo a la base, en la base, empezando.
+NORMAL_FAULT_CODES = frozenset({0, 2102, 2104, 2105, 2110})
+
+
+@dataclass(frozen=True)
+class PlanRoom:
+    room_id: int
+    name: str
+    wind_power: int
+    water_level: int
+    twice_clean: bool
+
+
+@dataclass(frozen=True)
+class CleaningPlan:
+    """Programación guardada en el robot (``getOrder6090``, API.md §7.2)."""
+
+    plan_id: int
+    name: str
+    enabled: bool
+    repeat: bool
+    weekday_mask: int
+    minute_of_day: int
+    rooms: tuple[PlanRoom, ...]
+    raw: dict[str, Any] = field(repr=False, default_factory=dict, compare=False)
+
+    @classmethod
+    def from_order(cls, d: dict[str, Any]) -> CleaningPlan:
+        rooms = tuple(
+            PlanRoom(_int(r.get("room_id")), str(r.get("room_name") or f"Estancia {r.get('room_id')}"),
+                     _int(r.get("windpower")), _int(r.get("waterlevel")), bool(_int(r.get("twiceclean"))))
+            for r in d.get("roomPer") or [] if isinstance(r, dict))
+        return cls(plan_id=_int(d.get("orderid")), name=str(d.get("order_name") or "Plan"),
+                   enabled=bool(_int(d.get("enable"))), repeat=bool(_int(d.get("repeat"))),
+                   weekday_mask=_int(d.get("weekday")), minute_of_day=_int(d.get("day_time")),
+                   rooms=rooms, raw=d)
+
+    @property
+    def time(self) -> str:
+        return f"{self.minute_of_day // 60:02d}:{self.minute_of_day % 60:02d}"
+
+    @property
+    def weekdays(self) -> list[int]:
+        """Días de la semana (0 = lunes … 6 = domingo), como ``datetime.weekday()``."""
+        return [d for d in range(7) if self.weekday_mask >> ((d + WEEKDAY_BIT_OF_MONDAY) % 7) & 1]

@@ -4,13 +4,23 @@
       "user": {
         "title": "Cecotec Conga 6090",
         "description": "Inicia sesión con tu cuenta de Cecotec (la de la app Conga). Consejo: usa una cuenta aparte con el robot compartido, para que Home Assistant y la app del móvil no se expulsen entre sí.",
-        "data": {"username": "Correo", "password": "Contraseña"}
+        "data": {
+          "username": "Correo",
+          "password": "Contraseña"
+        }
       },
-      "robot": {"title": "Elige el robot", "data": {"robot_id": "Robot"}},
+      "robot": {
+        "title": "Elige el robot",
+        "data": {
+          "robot_id": "Robot"
+        }
+      },
       "reauth_confirm": {
         "title": "Vuelve a iniciar sesión",
         "description": "La sesión de {username} ya no es válida. Escribe de nuevo la contraseña.",
-        "data": {"password": "Contraseña"}
+        "data": {
+          "password": "Contraseña"
+        }
       }
     },
     "error": {
@@ -28,8 +38,12 @@
     "step": {
       "init": {
         "title": "Opciones",
-        "data": {"scan_interval": "Intervalo de consulta del estado"},
-        "data_description": {"scan_interval": "Entre 30 y 60 segundos. Los cambios que avisa el robot llegan al momento igualmente."}
+        "data": {
+          "scan_interval": "Intervalo de consulta del estado"
+        },
+        "data_description": {
+          "scan_interval": "Entre 30 y 60 segundos. Los cambios que avisa el robot llegan al momento igualmente."
+        }
       }
     }
   },
@@ -37,16 +51,53 @@
     "sensor": {
       "state": {
         "name": "Estado",
-        "state": {"docked": "En la base", "idle": "Parado", "cleaning": "Limpiando", "paused": "En pausa", "returning": "Volviendo a la base", "unknown": "Desconocido"}
+        "state": {
+          "docked": "En la base",
+          "idle": "Parado",
+          "cleaning": "Limpiando",
+          "paused": "En pausa",
+          "returning": "Volviendo a la base",
+          "unknown": "Desconocido"
+        }
       },
-      "clean_time": {"name": "Tiempo de limpieza"},
-      "clean_area": {"name": "Superficie limpiada"},
-      "fault_code": {"name": "Código de estado"}
+      "clean_time": {
+        "name": "Tiempo de limpieza"
+      },
+      "clean_area": {
+        "name": "Superficie limpiada"
+      },
+      "fault_code": {
+        "name": "Código de estado"
+      },
+      "plans": {
+        "name": "Planes"
+      },
+      "next_plan": {
+        "name": "Próximo plan"
+      }
     },
     "button": {
-      "clean_room": {"name": "Limpiar {room}"},
-      "refresh_map": {"name": "Actualizar mapa"}
+      "clean_room": {
+        "name": "Limpiar {room}"
+      },
+      "refresh_map": {
+        "name": "Actualizar mapa"
+      }
     },
-    "image": {"map": {"name": "Mapa"}}
+    "image": {
+      "map": {
+        "name": "Mapa"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problema"
+      }
+    },
+    "calendar": {
+      "plans": {
+        "name": "Planes"
+      }
+    }
   }
 }

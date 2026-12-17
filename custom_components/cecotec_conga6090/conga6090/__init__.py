@@ -8,6 +8,7 @@ from .client import (
     EVENT_KICKED,
     EVENT_MAP,
     EVENT_POSE,
+    EVENT_PLANS,
     EVENT_PUSH,
     EVENT_SAVED_MAPS,
     EVENT_STATUS,
@@ -22,12 +23,15 @@ from .exceptions import (
     CongaTimeoutError,
 )
 from .mapdata import MapView, Pose, RobotMap, Room, card_attributes, parse_frame
-from .models import CleaningRecord, Device, RobotStatus
+from .models import NORMAL_FAULT_CODES, CleaningPlan, CleaningRecord, Device, PlanRoom, RobotStatus
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = [
+    "CleaningPlan",
     "CleaningRecord",
+    "NORMAL_FAULT_CODES",
+    "PlanRoom",
     "CongaApiError",
     "CongaAuthError",
     "CongaClient",
@@ -42,6 +46,7 @@ __all__ = [
     "EVENT_KICKED",
     "EVENT_MAP",
     "EVENT_POSE",
+    "EVENT_PLANS",
     "EVENT_PUSH",
     "EVENT_SAVED_MAPS",
     "EVENT_STATUS",
