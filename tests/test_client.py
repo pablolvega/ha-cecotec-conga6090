@@ -256,8 +256,8 @@ def test_split_and_merge_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
     cloud = run(body)
     split = next(cmd for cmd in cloud.commands if cmd["control"] == "splitRoom")
     assert split["mapId"] == 99 and split["roomId"] == 10
-    assert split["startX"] == pytest.approx(-0.675) and split["endX"] == pytest.approx(-0.025)
-    assert split["startY"] == split["endY"] == pytest.approx(-0.225)
+    assert split["startX"] == pytest.approx(-0.7) and split["endX"] == pytest.approx(-0.05)
+    assert split["startY"] == split["endY"] == pytest.approx(-0.25)
     merge = next(cmd for cmd in cloud.commands if cmd["control"] == "mergeRooms")
     assert merge == {"control": "mergeRooms", "mapId": 99, "roomsId": [[10, 11]]}
 

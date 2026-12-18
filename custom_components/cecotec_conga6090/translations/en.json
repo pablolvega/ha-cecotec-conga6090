@@ -111,6 +111,32 @@
       "room_name": {
         "name": "{room} name"
       }
+    },
+    "select": {
+      "water_level": {
+        "name": "Water level",
+        "state": {
+          "off": "No water",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      }
+    },
+    "vacuum": {
+      "conga": {
+        "state_attributes": {
+          "fan_speed": {
+            "state": {
+              "off": "Off",
+              "eco": "Eco",
+              "normal": "Normal",
+              "turbo": "Turbo",
+              "auto": "Auto"
+            }
+          }
+        }
+      }
     }
   },
   "selector": {
@@ -232,6 +258,38 @@
         "rooms": {
           "name": "Rooms",
           "description": "Names or ids of two or more neighbouring rooms."
+        }
+      }
+    },
+    "clean_rooms": {
+      "name": "Clean rooms",
+      "description": "Cleans the chosen rooms with the given suction, water and passes.",
+      "fields": {
+        "rooms": {
+          "name": "Rooms",
+          "description": "Names or ids of the rooms."
+        },
+        "wind_power": {
+          "name": "Suction",
+          "description": "0 off, 1 eco, 2 normal, 3 turbo, 4 auto."
+        },
+        "water_level": {
+          "name": "Water",
+          "description": "0 no mopping, 10 none, 11 low, 12 medium, 13 high."
+        },
+        "twice_clean": {
+          "name": "Two passes",
+          "description": "Clean every room twice."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Get cleaning history",
+      "description": "Returns the cleanings of the last days.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "How many days back."
         }
       }
     }

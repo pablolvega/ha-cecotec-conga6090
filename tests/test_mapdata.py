@@ -169,3 +169,15 @@ def test_simplify_polygon() -> None:
     square = [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1)]
     assert sorted(simplify_polygon(square, 0.5)) == [(0, 0), (0, 2), (2, 0), (2, 2)]
     assert simplify_polygon(square[:3], 0.5) == square[:3]
+
+
+def test_split_line_crosses_obstacles_inside_room() -> None:
+    # Obstáculo (pared) dentro de la estancia 10, en mitad de la línea: la app lo ignora
+    marks = {(x, y): 255 for x in range(10, 13) for y in range(18, 23)}
+    m = RobotMap.from_protobuf(make_robot_map(marks=marks))
+    # Línea horizontal por y = 20 (celda), de x = 7 a 10: se alarga hasta los bordes de la 10 (6..19)
+    y = -1.0 + 20 * 0.05
+    room, p0, p1 = m.split_line((-1.0 + 7 * 0.05, y), (-1.0 + 10 * 0.05, y))
+    assert room == 10
+    assert p0[0] == pytest.approx(-1.0 + 6 * 0.05) and p1[0] == pytest.approx(-1.0 + 19 * 0.05)
+    assert (11, 20) in m.filled_room_cells(10) and (25, 20) not in m.filled_room_cells(10)

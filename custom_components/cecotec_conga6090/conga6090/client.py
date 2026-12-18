@@ -883,6 +883,28 @@ class CongaClient:
         return await self.send_to_robot(robot_id, "set_mode", data)
 
     @user_action
+    async def set_preference(self, robot_id: int, *, wind_power: int | None = None,
+                             water_level: int | None = None) -> None:
+        """Potencia y agua por defecto (``set_preference``, API.md §5.6), como el diálogo de la app."""
+        if wind_power is None and water_level is None:
+            raise CongaError("indica la potencia o el agua")
+        if wind_power is not None:
+            if wind_power not in const.WIND_POWER_LEVELS:
+                raise CongaError(f"potencia no válida: {wind_power}")
+            await self._preference(robot_id, const.PREF_TYPE_WIND, wind_power)
+        if water_level is not None:
+            if water_level not in const.WATER_LEVEL_VALUES:
+                raise CongaError(f"nivel de agua no válido: {water_level}")
+            await self._preference(robot_id, const.PREF_TYPE_WATER, water_level)
+        with contextlib.suppress(CongaError):
+            await self.get_status(robot_id, force=True)
+
+    async def _preference(self, robot_id: int, pref_type: int, value: int) -> None:
+        data = dict(const.DEVICE_CTRL_BASE)
+        data.update(type=pref_type, value=value)
+        await self.send_to_robot(robot_id, "set_preference", data)
+
+    @user_action
     async def pause(self, robot_id: int) -> None:
         await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_PAUSE)
 

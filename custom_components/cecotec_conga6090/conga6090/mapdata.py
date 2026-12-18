@@ -20,6 +20,7 @@ El esquema protobuf se reconstruyó de las clases proto-lite de la app
 from __future__ import annotations
 
 import io
+import unicodedata
 import struct
 import zlib
 from dataclasses import dataclass, field
@@ -324,7 +325,9 @@ class RobotMap:
         La app manda los extremos sobre el borde de la estancia. Aquí se prolonga la recta que
         pasa por ``start`` y ``end`` (metros) en los dos sentidos y se toma el tramo que queda dentro
         de la estancia y que más se solapa con lo dibujado. Si no se indica ``room_id``, se usa la
-        estancia por la que pasa más trozo de la línea dibujada. Devuelve
+        estancia por la que pasa más trozo de la línea dibujada. Como la app (``NewSpliter``), los
+        huecos de la estancia (muebles, obstáculos) cuentan como parte de ella: si no, la línea se
+        quedaría en el primer obstáculo y el robot la rechaza (``result=-1``). Devuelve
         ``(room_id, inicio, fin)`` en metros.
         """
         (x0, y0), (x1, y1) = self.world_to_cell(*start), self.world_to_cell(*end)
@@ -351,13 +354,16 @@ class RobotMap:
                 raise ValueError("la línea no pasa por ninguna estancia")
             room_id = max(inside, key=inside.__getitem__)
 
-        # Tramos seguidos dentro de la estancia; se elige el que más se solapa con lo dibujado.
+        # Tramos seguidos dentro de la estancia (con sus huecos rellenos); se elige el que más se
+        # solapa con lo dibujado.
+        filled = self.filled_room_cells(room_id)
         runs: list[tuple[int, int]] = []
         begin: int | None = None
-        for i, (_, rid, _, _) in enumerate(samples):
-            if rid == room_id and begin is None:
+        for i, (_, _, cx, cy) in enumerate(samples):
+            inside = (int(cx), int(cy)) in filled
+            if inside and begin is None:
                 begin = i
-            elif rid != room_id and begin is not None:
+            elif not inside and begin is not None:
                 runs.append((begin, i - 1))
                 begin = None
         if begin is not None:
@@ -372,10 +378,32 @@ class RobotMap:
         a, b = samples[best[0]], samples[best[1]]
         if b[0] - a[0] < 2:
             raise ValueError(f"la línea apenas toca la estancia {room_id}")
-        # Celda del borde: se redondea al centro de la celda.
-        p0 = self.cell_to_world(int(a[2]) + 0.5, int(a[3]) + 0.5)
-        p1 = self.cell_to_world(int(b[2]) + 0.5, int(b[3]) + 0.5)
+        # Celda del borde, como la app: celda * resolución + mínimo.
+        p0 = self.cell_to_world(int(a[2]), int(a[3]))
+        p1 = self.cell_to_world(int(b[2]), int(b[3]))
         return room_id, p0, p1
+
+    def filled_room_cells(self, room_id: int) -> set[tuple[int, int]]:
+        """Celdas de la estancia más los huecos que encierra (lo que no se alcanza desde fuera)."""
+        w, h, g = self.width, self.height, self.grid
+        cells = {(i % w, i // w) for i, v in enumerate(g) if cell_room(v) == room_id} if len(g) == w * h else set()
+        if not cells:
+            return cells
+        x0 = min(x for x, _ in cells) - 1
+        x1 = max(x for x, _ in cells) + 1
+        y0 = min(y for _, y in cells) - 1
+        y1 = max(y for _, y in cells) + 1
+        outside: set[tuple[int, int]] = set()
+        todo = [(x, y) for x in range(x0, x1 + 1) for y in (y0, y1)]
+        todo += [(x, y) for y in range(y0, y1 + 1) for x in (x0, x1)]
+        while todo:
+            c = todo.pop()
+            if c in outside or c in cells or not (x0 <= c[0] <= x1 and y0 <= c[1] <= y1):
+                continue
+            outside.add(c)
+            x, y = c
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        return {(x, y) for x in range(x0 + 1, x1) for y in range(y0 + 1, y1) if (x, y) not in outside}
 
 
 def cell_room(value: int) -> int | None:
@@ -575,17 +603,24 @@ def _palette() -> list[int]:
 
 
 def _font(size: int):
+    """Fuente para los nombres y si admite tildes (la de Pillow por defecto no las tiene)."""
     from PIL import ImageFont
 
-    for name in ("DejaVuSans.ttf", "arial.ttf", "Arial.ttf"):
+    for name in ("DejaVuSans.ttf", "arial.ttf", "Arial.ttf",
+                 "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf"):
         try:
-            return ImageFont.truetype(name, size)
+            return ImageFont.truetype(name, size), True
         except OSError:
             continue
     try:
-        return ImageFont.load_default(size=size)
+        return ImageFont.load_default(size=size), False
     except TypeError:  # Pillow < 10.1
-        return ImageFont.load_default()
+        return ImageFont.load_default(), False
+
+
+def _ascii(text: str) -> str:
+    """«Salón» → «Salon», para fuentes sin tildes."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
 def render_png(m: RobotMap, *, scale: int = DEFAULT_SCALE, pose: Pose | None = None, crop: bool = True,
@@ -621,12 +656,12 @@ def render_png(m: RobotMap, *, scale: int = DEFAULT_SCALE, pose: Pose | None = N
     if rob and (rob.x or rob.y or not ch):
         cx, cy = to_px(rob.x, rob.y)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=_ROBOT, outline=(255, 255, 255))
-    font = _font(max(10, 3 * scale))
+    font, unicode_ok = _font(max(10, 3 * scale))
     for room in m.rooms:
         if room.label_x is None or room.label_y is None:
             continue
         tx, ty = to_px(room.label_x, room.label_y)
-        d.text((tx, ty), room.name, fill=(20, 20, 20), font=font, anchor="mm",
+        d.text((tx, ty), room.name if unicode_ok else _ascii(room.name), fill=(20, 20, 20), font=font, anchor="mm",
                stroke_width=2, stroke_fill=(255, 255, 255))
     out = io.BytesIO()
     rgba.save(out, format="PNG", optimize=True)

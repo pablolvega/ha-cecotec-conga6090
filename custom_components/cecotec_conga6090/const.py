@@ -37,6 +37,9 @@ SERVICE_RENAME_ROOM: Final = "rename_room"
 SERVICE_SPLIT_ROOM: Final = "split_room"
 SERVICE_MERGE_ROOMS: Final = "merge_rooms"
 SERVICE_CLEAN_ZONE: Final = "clean_zone"
+SERVICE_CLEAN_ROOMS: Final = "clean_rooms"
+SERVICE_GET_HISTORY: Final = "get_history"
+HISTORY_DAYS: Final = 30
 # Las coordenadas de los servicios van en milímetros del mapa, como las de la tarjeta del mapa
 # (atributos calibration_points y rooms de la imagen).
 MM_PER_M: Final = 1000
@@ -46,3 +49,8 @@ MAX_ZONES: Final = 5
 WEEKDAYS: Final = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 # Nivel de agua por estancia: 0 = sin fregar; 10–13 de menos a más (la app usa 10 y 13).
 WATER_LEVELS: Final = [0, 10, 11, 12, 13]
+
+# Potencia (set_preference tipo 1): el índice es el valor que entiende el robot.
+FAN_SPEEDS: Final = ("off", "eco", "normal", "turbo", "auto")
+# Agua (set_preference tipo 2): opción del select → valor del robot.
+WATER_OPTIONS: Final = {"off": 10, "low": 11, "medium": 12, "high": 13}

@@ -10,10 +10,11 @@ from .conga6090 import CongaAuthError, CongaClient, CongaError
 from .conga6090 import const as lib_const
 from .const import CONF_TOKEN, CONF_USER_ID
 from .coordinator import CongaConfigEntry, CongaCoordinator
+from .frontend import async_register_frontend
 
 PLATFORMS: list[Platform] = [
     Platform.VACUUM, Platform.SENSOR, Platform.BUTTON, Platform.IMAGE, Platform.BINARY_SENSOR, Platform.CALENDAR,
-    Platform.SWITCH, Platform.TEXT,
+    Platform.SWITCH, Platform.TEXT, Platform.SELECT,
 ]
 
 
@@ -27,6 +28,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry) -> boo
         ws_url=lib_const.DEFAULT_WS_URL,
         auto_reconnect=True,
     )
+    await async_register_frontend(hass)
     coordinator = CongaCoordinator(hass, entry, client)
     await coordinator.async_load_cache()
     try:

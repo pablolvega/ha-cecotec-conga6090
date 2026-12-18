@@ -9,7 +9,7 @@ from homeassistant.components.vacuum import (
     VacuumActivity,
     VacuumEntityFeature,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
@@ -19,10 +19,14 @@ import voluptuous as vol
 from .conga6090 import CleaningPlan, CongaError
 from .const import (
     COMMAND_CLEAN_ROOMS,
+    FAN_SPEEDS,
+    HISTORY_DAYS,
     COMMAND_REFRESH_MAP,
     MAX_ZONES,
     MM_PER_M,
+    SERVICE_CLEAN_ROOMS,
     SERVICE_CLEAN_ZONE,
+    SERVICE_GET_HISTORY,
     SERVICE_DELETE_PLAN,
     SERVICE_MERGE_ROOMS,
     SERVICE_RENAME_ROOM,
@@ -54,7 +58,13 @@ SAVE_PLAN_SCHEMA = {
     vol.Optional("rooms"): vol.All(cv.ensure_list, [ROOM_REF]),
     vol.Optional("enabled", default=True): cv.boolean,
     vol.Optional("repeat", default=True): cv.boolean,
-    vol.Optional("wind_power"): vol.All(vol.Coerce(int), vol.Range(min=0, max=3)),
+    vol.Optional("wind_power"): vol.All(vol.Coerce(int), vol.Range(min=0, max=4)),
+    vol.Optional("water_level"): vol.All(vol.Coerce(int), vol.In(WATER_LEVELS)),
+    vol.Optional("twice_clean"): cv.boolean,
+}
+CLEAN_ROOMS_SCHEMA = {
+    vol.Required("rooms"): vol.All(cv.ensure_list, vol.Length(min=1), [ROOM_REF]),
+    vol.Optional("wind_power"): vol.All(vol.Coerce(int), vol.Range(min=0, max=4)),
     vol.Optional("water_level"): vol.All(vol.Coerce(int), vol.In(WATER_LEVELS)),
     vol.Optional("twice_clean"): cv.boolean,
 }
@@ -100,10 +110,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
     platform.async_register_entity_service(SERVICE_CLEAN_ZONE, CLEAN_ZONE_SCHEMA, "async_clean_zone")
     platform.async_register_entity_service(SERVICE_SPLIT_ROOM, SPLIT_ROOM_SCHEMA, "async_split_room")
     platform.async_register_entity_service(SERVICE_MERGE_ROOMS, MERGE_ROOMS_SCHEMA, "async_merge_rooms")
+    platform.async_register_entity_service(SERVICE_CLEAN_ROOMS, CLEAN_ROOMS_SCHEMA, "async_clean_rooms")
+    platform.async_register_entity_service(
+        SERVICE_GET_HISTORY,
+        {vol.Optional("days", default=HISTORY_DAYS): vol.All(vol.Coerce(int), vol.Range(min=1, max=365))},
+        "async_get_history", supports_response=SupportsResponse.ONLY)
 
 
 class CongaVacuum(CongaEntity, StateVacuumEntity):
     _attr_name = None  # la entidad principal toma el nombre del dispositivo
+    _attr_translation_key = "conga"
     _attr_supported_features = (
         VacuumEntityFeature.START
         | VacuumEntityFeature.PAUSE
@@ -112,7 +128,9 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
         | VacuumEntityFeature.STATE
         | VacuumEntityFeature.SEND_COMMAND
         | VacuumEntityFeature.CLEAN_AREA  # estancias asociables a áreas de HA
+        | VacuumEntityFeature.FAN_SPEED
     )
+    _attr_fan_speed_list = list(FAN_SPEEDS)
 
     def __init__(self, coordinator: CongaCoordinator) -> None:
         super().__init__(coordinator, "vacuum")
@@ -145,6 +163,21 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
     @property
     def _client_robot(self) -> tuple[Any, int]:
         return self.coordinator.client, self.coordinator.robot_id
+
+    @property
+    def fan_speed(self) -> str | None:
+        status = self.coordinator.data.status
+        if status is None or status.wind_power is None or not 0 <= status.wind_power < len(FAN_SPEEDS):
+            return None
+        return FAN_SPEEDS[status.wind_power]
+
+    async def async_set_fan_speed(self, fan_speed: str, **kwargs: Any) -> None:
+        if fan_speed not in FAN_SPEEDS:
+            raise ServiceValidationError(f"Potencia desconocida: {fan_speed}. Válidas: {', '.join(FAN_SPEEDS)}")
+        c = self.coordinator
+        await self._run(c.client.set_preference(c.robot_id, wind_power=FAN_SPEEDS.index(fan_speed)),
+                        "cambiar la potencia")
+        await c.async_request_refresh()
 
     async def async_start(self) -> None:
         client, robot = self._client_robot
@@ -258,6 +291,26 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
         await self._run(c.async_edit_rooms(c.client.split_room(
             c.robot_id, (start[0] / MM_PER_M, start[1] / MM_PER_M), (end[0] / MM_PER_M, end[1] / MM_PER_M),
             room_id)), "dividir la estancia")
+
+    async def async_clean_rooms(self, rooms: list[Any], wind_power: int | None = None,
+                                water_level: int | None = None, twice_clean: bool | None = None) -> None:
+        """Limpia las estancias elegidas con la potencia, el agua y las pasadas indicadas."""
+        client, robot = self._client_robot
+        await self._run(client.clean_rooms(robot, self._room_ids(rooms), wind_power=wind_power,
+                                           water_level=water_level, twice_clean=twice_clean),
+                        "limpiar las estancias")
+
+    async def async_get_history(self, days: int = HISTORY_DAYS) -> ServiceResponse:
+        """Limpiezas de los últimos ``days`` días (las más recientes primero)."""
+        client, robot = self._client_robot
+        try:
+            records = await client.get_history(robot, days)
+        except CongaError as err:
+            raise HomeAssistantError(f"No se pudo leer el historial: {err}") from err
+        return {"records": [{
+            "begin": r.begin.isoformat(), "end": r.end.isoformat(), "duration_min": r.duration_min,
+            "area_m2": r.area_m2, "status": r.status,
+        } for r in records]}
 
     async def async_merge_rooms(self, rooms: list[Any]) -> None:
         c = self.coordinator

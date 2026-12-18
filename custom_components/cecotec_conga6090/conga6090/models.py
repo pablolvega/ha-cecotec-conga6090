@@ -83,6 +83,8 @@ class RobotStatus:
     clean_area_m2: float
     cleaning_room_id: int | None
     map_id: int | None
+    wind_power: int | None = None  # cleanPerference: potencia por defecto (set_preference tipo 1)
+    water_level: int | None = None  # waterlevel: agua por defecto (set_preference tipo 2)
     raw: dict[str, Any] = field(repr=False, default_factory=dict)
 
     @classmethod
@@ -101,6 +103,8 @@ class RobotStatus:
             clean_area_m2=_int(d.get("cleanSize")) / 100,
             cleaning_room_id=room or None,
             map_id=map_id or None,
+            wind_power=_int(d["cleanPerference"]) if "cleanPerference" in d else None,
+            water_level=_int(d["waterlevel"]) if "waterlevel" in d else None,
             raw=d,
         )
 

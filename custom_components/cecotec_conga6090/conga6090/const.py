@@ -34,6 +34,11 @@ WORK_MODE_RESUMING = 10
 MODE_TYPE_CLEAN = 0
 MODE_TYPE_DOCK = 3
 MODE_TYPE_ZONE = 6  # tras set_area (ActivityCleanAreaEdit.startClean)
+# set_preference: campo "type" (la app: PowWaterSettingDialog.setCleanPreference)
+PREF_TYPE_WIND = 1
+PREF_TYPE_WATER = 2
+WIND_POWER_LEVELS = (0, 1, 2, 3, 4)  # apagada, eco, normal, turbo, auto
+WATER_LEVEL_VALUES = (10, 11, 12, 13)  # sin agua, baja, media, alta
 # set_mode: campo "value"
 MODE_VALUE_STOP = 0
 MODE_VALUE_START = 1

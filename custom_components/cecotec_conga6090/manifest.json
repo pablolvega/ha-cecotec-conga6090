@@ -1,13 +1,23 @@
 {
   "domain": "cecotec_conga6090",
   "name": "Cecotec Conga 6090",
-  "codeowners": ["@pablolvega"],
+  "codeowners": [
+    "@pablolvega"
+  ],
   "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
   "documentation": "https://github.com/pablolvega/ha-cecotec-conga6090",
   "integration_type": "device",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/pablolvega/ha-cecotec-conga6090/issues",
-  "loggers": ["custom_components.cecotec_conga6090"],
-  "requirements": ["Pillow>=10.1"],
-  "version": "0.1.6"
+  "loggers": [
+    "custom_components.cecotec_conga6090"
+  ],
+  "requirements": [
+    "Pillow>=10.1"
+  ],
+  "version": "0.2.0"
 }
