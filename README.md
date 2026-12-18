@@ -188,7 +188,7 @@ Funcionamiento:
   | `cecotec_conga6090.clean_rooms` | Limpiar estancias con potencia (`wind_power` 0–3), agua (`water_level` 10–13) y doble pasada |
   | `cecotec_conga6090.split_room` | Dividir una estancia con una línea `[[x1, y1], [x2, y2]]`; se alarga hasta las paredes |
   | `cecotec_conga6090.merge_rooms` | Unir dos o más estancias vecinas |
-  | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). **Experimental: el robot lo acepta pero aún no limpia** (API.md §7.6) |
+  | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). **Experimental: el robot lo acepta pero aún no limpia**; falta un paso previo que hace la app (API.md §7.6) |
   | `cecotec_conga6090.get_history` | Historial de limpiezas (devuelve datos; `days`, por defecto 30) |
   | `vacuum.send_command` `clear_zones` | Borrar las zonas de limpieza guardadas en el mapa |
 
@@ -206,7 +206,8 @@ Lo que hace la integración (desde la 0.1.6):
 - Si la echan, espera antes de volver a conectarse (1 min, luego 2, 4… hasta 30 min) en vez de
   pelearse con la app. `binary_sensor.<robot>_sesion_en_la_nube` lo muestra y la tarjeta avisa.
 - Una orden tuya (limpiar, renombrar, programar…) **se conecta en el momento**, sin esperar,
-  y entonces es la app la que pierde la sesión.
+  y entonces es la app la que pierde la sesión. Mientras espera, el robot sigue disponible con
+  su último estado conocido (desde la 0.2.5), para que esas órdenes se puedan mandar.
 - Con la app cerrada (no en segundo plano) todo funciona normal.
 
 En resumen: se puede usar la app de vez en cuando, pero mientras esté abierta HA no recibe el

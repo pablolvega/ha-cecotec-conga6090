@@ -235,6 +235,14 @@ El robot contesta con un push en unos 100 ms (§4.3).
 | 4 | En pausa | `paused` |
 | 5 | Volviendo a la base | `returning` |
 | 10 | Transitorio al reanudar desde "volver a base" (< 0,2 s) | `cleaning` |
+| 30 | Limpiando una zona (visto) | `cleaning` |
+| 35 | Zona guardada, lista para arrancar (visto) | `docked` / `idle` |
+
+La app define más valores (constantes `WORK_MODE_*`), en grupos de cinco por modo:
+limpiando / pausa / volviendo / avería / parado. Espiral 20, 21 (volviendo), 23 (parado);
+bordes 25–29; zona 30–33 y 35; fregado 36–40; explorando 45–49; alfombra 81–85; punto fijo 6
+y 13; navegación 7, 9, 12 y 14; 11 = avería en limpieza normal. La librería los agrupa en
+`cleaning`, `paused`, `returning`, `error` e `idle`/`docked`; sin verificar más allá de 30 y 35.
 
 **`faultCode`** visto: 2105 = en la base y en reposo, 2110 = empezando a limpiar,
 2104 = yendo a la base, 2102 = reanudando, 0 = limpiando normal. Los códigos de error de
@@ -589,7 +597,21 @@ y después `set_mode` con `type: 6`, `value: 1` (§5.2).
 
 Resultado con el robot real (18-12-2026, dos zonas distintas): el robot contesta `result: 0` a
 `set_area` y a `set_mode`, pasa unos segundos a `workMode` 30 y vuelve a 0 **sin limpiar**.
-Falta capturar el tráfico de la app haciendo una limpieza por zonas para ver qué cambia.
+
+Captura de la app (logcat del móvil, la app registra lo que envía y recibe), misma zona:
+
+1. Mientras se dibuja la zona, **el robot ya está en `workMode` 35** (zona guardada). No se vio
+   qué lo pone ahí: el log se había borrado justo antes.
+2. «Hecho»: `set_area` con la zona (`ID` aleatorio como `MapUtils.getRandomId`: 8 bits
+   aleatorios << 16 | hora en ms; esquinas arriba-izquierda, abajo-izquierda, abajo-derecha,
+   arriba-derecha). Respuesta `result: 0`; sigue en 35.
+3. «Limpiar»: `lock_device` y, tras una pantalla informativa, `set_mode` 6/1. El robot pasa a
+   30, sale de la base y limpia la zona.
+
+Con la librería (mismo JSON, id y orden de la app, con `lock_device`), el robot contesta
+`result: 0` a `set_area` pero **no pasa a 35**, y `set_mode` 6/1 no hace nada o lo deja en 30
+unos segundos. Falta saber qué manda la app antes del paso 2: hay que repetir la captura
+desde que se elige el modo «Área».
 
 - La zona **se queda guardada** en el mapa (`areasInfo`, tipo 200/201). Mientras esté,
   `setPlanData6090` (cambiar nombres) fallaba porque la librería se negaba a reescribir un mapa
