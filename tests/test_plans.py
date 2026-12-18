@@ -146,3 +146,17 @@ def test_room_settings_override_general_ones() -> None:
     assert out[12] == {"windpower": 3, "waterlevel": 13, "twiceclean": 1}
     assert out[13] == {"windpower": 1}
     assert prefs[10]["windpower"] == 2  # no toca el original
+
+
+def test_plan_order_room_mode_carpet_and_sweep_mode() -> None:
+    from conga6090.client import apply_room_settings, build_plan_order
+    from conga6090.mapdata import Room
+
+    rooms = [Room(10, "A"), Room(12, "B")]
+    prefs = apply_room_settings({}, {10: {"clean_mode": 1, "carpet_boost": True, "water_level": 12}}, [10, 12])
+    order = build_plan_order(rooms, prefs, name="P", minute_of_day=60, weekday=2, map_id=1, plan_id=5)
+    a, b = order["roomPer"]
+    assert (a["cleanmode"], a["carpet"], a["waterlevel"], a["sweep_mode"]) == (1, 1, 12, 3)
+    assert (b["cleanmode"], b["carpet"], b["sweep_mode"]) == (0, 0, 1)
+    plan = CleaningPlan.from_order({**order, "roomPer": [{**a, "room_name": "A"}]})
+    assert plan.rooms[0].clean_mode == 1 and plan.rooms[0].carpet_boost

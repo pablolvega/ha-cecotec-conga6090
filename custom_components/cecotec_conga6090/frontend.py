@@ -105,7 +105,8 @@ def _plan(p: Any, switch: str | None) -> dict[str, Any]:
         "id": p.plan_id, "name": p.name, "enabled": p.enabled, "repeat": p.repeat, "time": p.time,
         "weekdays": sorted(p.weekdays), "switch": switch,
         "rooms": [{"id": r.room_id, "name": r.name, "wind_power": r.wind_power,
-                   "water_level": r.water_level, "twice_clean": r.twice_clean} for r in p.rooms],
+                   "water_level": r.water_level, "twice_clean": r.twice_clean,
+                   "clean_mode": r.clean_mode, "carpet_boost": r.carpet_boost} for r in p.rooms],
     }
 
 

@@ -199,7 +199,7 @@
         },
         "room_settings": {
           "name": "Ajustes por estancia",
-          "description": "Lista de {room, wind_power, water_level, twice_clean} para dar a cada estancia su potencia, agua y doble pasada. Mandan sobre los generales."
+          "description": "Lista de {room, wind_power, water_level, twice_clean, clean_mode (0 auto, 1 bordes), carpet_boost} para dar a cada estancia su modo, potencia, agua, doble pasada y turbo en alfombras. Mandan sobre los generales."
         }
       }
     },

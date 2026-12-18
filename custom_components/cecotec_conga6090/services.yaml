@@ -64,7 +64,7 @@ save_plan:
       selector:
         boolean:
     room_settings:
-      example: '[{"room": "Cocina", "wind_power": 3, "water_level": 13, "twice_clean": true}]'
+      example: '[{"room": "Cocina", "wind_power": 3, "water_level": 13, "twice_clean": true, "clean_mode": 1, "carpet_boost": true}]'
       selector:
         object:
 delete_plan:

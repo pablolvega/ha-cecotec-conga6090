@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "conga6090"
-version = "0.2.3"
+version = "0.2.4"
 description = "Cliente asíncrono no oficial para la Cecotec Conga 6090 (nube 3irobotix)"
 readme = "README.md"
 requires-python = ">=3.11"

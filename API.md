@@ -505,6 +505,17 @@ Borrar: `{"control":"deleteOrder6090","orderid":<id>}`. El robot contesta con un
 `control` (y `result`); la app vuelve a pedir `getOrder6090`.
 
 - `windpower`: 0–3 (la app propone 1, 2 o 3). `waterlevel`: 0 sin fregar, 10–13 de menos a más.
+- Cada estancia tiene sus propios ajustes; la app los edita en la pantalla de la programación
+  (`PlanRoomListAdapter`, verificado mirando la app):
+  - `cleanmode`: 0 = auto, 1 = solo bordes.
+  - `twiceclean`: 0/1, doble pasada.
+  - `windpower`: 0 apagada, 1 eco, 2 normal, 3 turbo. `waterlevel`: 10 desactivado, 11–13 baja,
+    media, alta (la app muestra 10 como «Desactivado»).
+  - `carpet`: 0/1, turbo en alfombras.
+  - `sweep_mode`: la app lo calcula al mostrar la estancia: 1 = solo aspirar (agua 0 o 10),
+    3 = aspirar y fregar, 2 = solo fregar (solo con depósito de agua sin cubeta de polvo). En
+    `setRoomCleanPlan` (limpiar ya) la app manda 0.
+  - El orden de `roomPer` es el orden de limpieza (la app deja arrastrar las estancias).
 
 ### 7.4 Nombre de las estancias (`setPlanData6090`) ✅
 

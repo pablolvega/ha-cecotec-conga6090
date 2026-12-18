@@ -67,6 +67,8 @@ SAVE_PLAN_SCHEMA = {
         vol.Optional("wind_power"): vol.All(vol.Coerce(int), vol.Range(min=0, max=4)),
         vol.Optional("water_level"): vol.All(vol.Coerce(int), vol.In(WATER_LEVELS)),
         vol.Optional("twice_clean"): cv.boolean,
+        vol.Optional("clean_mode"): vol.In([0, 1]),
+        vol.Optional("carpet_boost"): cv.boolean,
     })]),
 }
 CLEAN_ROOMS_SCHEMA = {
@@ -272,7 +274,8 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
         c = self.coordinator
         plan_id = self._plan(plan).plan_id if plan is not None else None
         room_ids = self._room_ids(rooms) if rooms else None
-        per_room = {self._room_ids([s["room"]])[0]: {k: s[k] for k in ("wind_power", "water_level", "twice_clean") if k in s}
+        per_room = {self._room_ids([s["room"]])[0]: {k: s[k] for k in ("wind_power", "water_level", "twice_clean", "clean_mode", "carpet_boost")
+                                                 if k in s}
                     for s in room_settings or []}
         await self._run(c.async_plans_action(c.client.save_plan(
             c.robot_id, name=name, minute_of_day=time.hour * 60 + time.minute,

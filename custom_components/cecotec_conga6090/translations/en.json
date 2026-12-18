@@ -199,7 +199,7 @@
         },
         "room_settings": {
           "name": "Per-room settings",
-          "description": "List of {room, wind_power, water_level, twice_clean} to give each room its own suction, water and double pass. They override the general ones."
+          "description": "List of {room, wind_power, water_level, twice_clean, clean_mode (0 auto, 1 edges), carpet_boost} to give each room its own mode, suction, water, double pass and carpet boost. They override the general ones."
         }
       }
     },

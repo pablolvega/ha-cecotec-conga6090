@@ -39,6 +39,7 @@ const I18N = {
     doSplit: "Dividir", doMerge: "Unir", save: "Guardar", cancel: "Cancelar", clear: "Quitar selección",
     start: "Empezar", pause: "Pausa", resume: "Seguir", dock: "A la base", refresh: "Actualizar mapa",
     power: "Potencia", water: "Agua", twice: "Doble pasada",
+    modeOpt: ["Auto", "Bordes"], mode: "Modo", carpet: "Turbo en alfombras", carpetShort: "Alfombra",
     fan: { off: "Apagada", eco: "Eco", normal: "Normal", turbo: "Turbo", auto: "Auto" },
     waterOpt: { off: "Sin agua", low: "Baja", medium: "Media", high: "Alta" },
     battery: "Batería", area: "Superficie", time: "Tiempo", room: "Estancia",
@@ -74,6 +75,7 @@ const I18N = {
     doSplit: "Split", doMerge: "Merge", save: "Save", cancel: "Cancel", clear: "Clear selection",
     start: "Start", pause: "Pause", resume: "Resume", dock: "Dock", refresh: "Refresh map",
     power: "Suction", water: "Water", twice: "Two passes",
+    modeOpt: ["Auto", "Edges"], mode: "Mode", carpet: "Carpet boost", carpetShort: "Carpet",
     fan: { off: "Off", eco: "Eco", normal: "Normal", turbo: "Turbo", auto: "Auto" },
     waterOpt: { off: "No water", low: "Low", medium: "Medium", high: "High" },
     battery: "Battery", area: "Area", time: "Time", room: "Room",
@@ -555,25 +557,33 @@ class CongaMapCard extends HTMLElement {
     const waterSel = (val, attr) => `<select class="sel" ${attr} title="${t.water}">
         ${val == null ? `<option value="" selected>—</option>` : ""}
         ${waters.map(([k, v]) => `<option value="${v}" ${val === v ? "selected" : ""}>${t.waterOpt[k]}</option>`).join("")}</select>`;
-    const twiceBox = (val, attr) => `<label class="x2" title="${t.twice}"><input type="checkbox" ${attr} ${val ? "checked" : ""}
-        ${val == null ? 'data-indeterminate="1"' : ""}>×2</label>`;
+    const box = (val, attr, label, title) => `<label class="x2" title="${title}"><input type="checkbox" ${attr} ${val ? "checked" : ""}
+        ${val == null ? 'data-indeterminate="1"' : ""}>${label}</label>`;
+    const twiceBox = (val, attr) => box(val, attr, "×2", t.twice);
+    const carpetBox = (val, attr) => box(val, attr, t.carpetShort, t.carpet);
+    const modeSel = (val, attr) => `<select class="sel" ${attr} title="${t.mode}">
+        ${val == null ? `<option value="" selected>—</option>` : ""}
+        ${t.modeOpt.map((m, i) => `<option value="${i}" ${val === i ? "selected" : ""}>${m}</option>`).join("")}</select>`;
+    const controls = (r, i) => `<div class="pctl">
+        ${modeSel(r.clean_mode, `data-prf="clean_mode" data-pri="${i}"`)}
+        ${fanSel(r.wind_power, `data-prf="wind_power" data-pri="${i}"`)}
+        ${waterSel(r.water_level, `data-prf="water_level" data-pri="${i}"`)}
+        ${twiceBox(r.twice, `data-prf="twice" data-pri="${i}"`)}
+        ${carpetBox(r.carpet, `data-prf="carpet" data-pri="${i}"`)}</div>`;
     const n = e.rooms.length;
     const rows = e.rooms.map((r, i) => `
       <div class="proomrow">
         <span class="pnum">${i + 1}</span><span class="pname2">${esc(nameOf(r.id))}</span>
-        ${fanSel(r.wind_power, `data-prf="wind_power" data-pri="${i}"`)}
-        ${waterSel(r.water_level, `data-prf="water_level" data-pri="${i}"`)}
-        ${twiceBox(r.twice, `data-prf="twice" data-pri="${i}"`)}
         <button class="icon sm" data-pmove="${i}:-1" title="${t.up}" ${i === 0 ? "disabled" : ""}><ha-icon icon="mdi:chevron-up"></ha-icon></button>
         <button class="icon sm" data-pmove="${i}:1" title="${t.down}" ${i === n - 1 ? "disabled" : ""}><ha-icon icon="mdi:chevron-down"></ha-icon></button>
+        ${controls(r, i)}
       </div>`).join("");
     const all = n > 1 ? `
       <div class="proomrow all">
         <span class="pnum"></span><span class="pname2">${t.allRooms}</span>
-        ${fanSel(same("wind_power"), 'data-prf="wind_power" data-pri="all"')}
-        ${waterSel(same("water_level"), 'data-prf="water_level" data-pri="all"')}
-        ${twiceBox(same("twice"), 'data-prf="twice" data-pri="all"')}
         <span class="icon sm"></span><span class="icon sm"></span>
+        ${controls({ clean_mode: same("clean_mode"), wind_power: same("wind_power"), water_level: same("water_level"),
+                     twice: same("twice"), carpet: same("carpet") }, "all")}
       </div>` : "";
     return `<div class="editor">
       <label>${t.name}<input class="text" data-keep="pname" data-pf="name" maxlength="30" value="${esc(e.name)}"></label>
@@ -594,7 +604,8 @@ class CongaMapCard extends HTMLElement {
 
   _openPlanEditor(plan) {
     const known = this._data.rooms.map((r) => r.id);
-    const room = (r) => ({ id: r.id, wind_power: r.wind_power ?? 2, water_level: r.water_level ?? 10, twice: !!r.twice_clean });
+    const room = (r) => ({ id: r.id, wind_power: r.wind_power ?? 2, water_level: r.water_level ?? 10, twice: !!r.twice_clean,
+                           clean_mode: r.clean_mode ?? 0, carpet: !!r.carpet_boost });
     if (plan) {
       this._planEdit = {
         id: plan.id, name: plan.name, time: plan.time, days: [...plan.weekdays],
@@ -612,7 +623,8 @@ class CongaMapCard extends HTMLElement {
     const i = e.rooms.findIndex((r) => r.id === id);
     if (i >= 0) { e.rooms.splice(i, 1); return; }
     const last = e.rooms[e.rooms.length - 1];  // la nueva copia los ajustes de la última
-    e.rooms.push({ id, wind_power: last?.wind_power ?? 2, water_level: last?.water_level ?? 10, twice: last?.twice ?? false });
+    e.rooms.push({ id, wind_power: last?.wind_power ?? 2, water_level: last?.water_level ?? 10, twice: last?.twice ?? false,
+                   clean_mode: last?.clean_mode ?? 0, carpet: last?.carpet ?? false });
   }
 
   _setPlanRoom(index, field, value) {
@@ -625,7 +637,8 @@ class CongaMapCard extends HTMLElement {
     const data = {
       name: e.name.trim(), time: `${e.time}:00`, days: [...e.days].sort().map((i) => DAY_KEYS[i]),
       rooms: e.rooms.map((r) => r.id), enabled: e.enabled, repeat: e.repeat,
-      room_settings: e.rooms.map((r) => ({ room: r.id, wind_power: r.wind_power, water_level: r.water_level, twice_clean: r.twice })),
+      room_settings: e.rooms.map((r) => ({ room: r.id, wind_power: r.wind_power, water_level: r.water_level, twice_clean: r.twice,
+                                           clean_mode: r.clean_mode, carpet_boost: r.carpet })),
     };
     if (e.id != null) data.plan = e.id;
     if (await this._call(DOMAIN, "save_plan", data)) { this._planEdit = null; this._render(); }
@@ -958,7 +971,7 @@ const STYLE = `
   .mode.on { border-color: var(--c-accent); color: var(--c-accent); box-shadow: none; }
   .hint { font-size: .85em; color: var(--secondary-text-color); }
   .proomlist { display: flex; flex-direction: column; gap: 6px; }
-  .proomrow { display: grid; grid-template-columns: 22px minmax(60px, 1fr) auto auto auto 30px 30px; gap: 6px; align-items: center;
+  .proomrow { display: grid; grid-template-columns: 22px minmax(60px, 1fr) 30px 30px; gap: 4px 6px; align-items: center;
     padding: 6px 8px; border-radius: 10px; background: var(--c-soft); }
   .proomrow.all { background: transparent; border: 1px dashed var(--c-line); }
   .pnum { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .75em;
@@ -966,7 +979,8 @@ const STYLE = `
   .proomrow.all .pnum { background: transparent; }
   .pname2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sel { font: inherit; font-size: .85em; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--c-line);
-    background: var(--card-background-color); color: var(--primary-text-color); max-width: 92px; }
+    background: var(--card-background-color); color: var(--primary-text-color); max-width: 120px; }
+  .pctl { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .x2 { display: flex; align-items: center; gap: 3px; font-size: .85em; white-space: nowrap; }
   .icon.sm { width: 30px; height: 30px; }
   .icon.sm[disabled] { opacity: .3; }

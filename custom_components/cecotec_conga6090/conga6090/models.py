@@ -170,6 +170,8 @@ class PlanRoom:
     wind_power: int
     water_level: int
     twice_clean: bool
+    clean_mode: int = 0       # 0 auto, 1 solo bordes (``cleanmode``)
+    carpet_boost: bool = False  # turbo en alfombras (``carpet``)
 
 
 @dataclass(frozen=True)
@@ -189,7 +191,8 @@ class CleaningPlan:
     def from_order(cls, d: dict[str, Any]) -> CleaningPlan:
         rooms = tuple(
             PlanRoom(_int(r.get("room_id")), str(r.get("room_name") or f"Estancia {r.get('room_id')}"),
-                     _int(r.get("windpower")), _int(r.get("waterlevel")), bool(_int(r.get("twiceclean"))))
+                     _int(r.get("windpower")), _int(r.get("waterlevel")), bool(_int(r.get("twiceclean"))),
+                     _int(r.get("cleanmode")), bool(_int(r.get("carpet"))))
             for r in d.get("roomPer") or [] if isinstance(r, dict))
         return cls(plan_id=_int(d.get("orderid")), name=str(d.get("order_name") or "Plan"),
                    enabled=bool(_int(d.get("enable"))), repeat=bool(_int(d.get("repeat"))),

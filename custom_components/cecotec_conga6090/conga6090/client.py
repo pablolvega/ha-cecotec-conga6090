@@ -682,7 +682,8 @@ class CongaClient:
 
         ``days``: 0 = lunes … 6 = domingo. ``room_ids`` None = todas las estancias del mapa.
         ``room_settings``: ajustes de cada estancia, ``{id: {"wind_power", "water_level",
-        "twice_clean"}}`` (cada clave opcional), como la app en la pantalla de la programación.
+        "twice_clean", "clean_mode", "carpet_boost"}}`` (cada clave opcional), como la app en la
+        pantalla de la programación.
         Mandan sobre ``wind_power``/``water_level``/``twice_clean``, que valen para el resto.
         Devuelve las programaciones releídas del robot.
         """
@@ -1009,7 +1010,8 @@ def apply_room_settings(prefs: dict[int, dict[str, Any]], settings: dict[int, di
         p = out.setdefault(rid, {})
         p.update({k: v for k, v in general.items() if v is not None})
         s = (settings or {}).get(rid) or {}
-        for src, dst in (("wind_power", "windpower"), ("water_level", "waterlevel"), ("twice_clean", "twiceclean")):
+        for src, dst in (("wind_power", "windpower"), ("water_level", "waterlevel"), ("twice_clean", "twiceclean"),
+                         ("clean_mode", "cleanmode"), ("carpet_boost", "carpet")):
             if s.get(src) is not None:
                 p[dst] = int(s[src])
     return out
@@ -1022,6 +1024,9 @@ def build_plan_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any]] | N
     """Orden ``setOrder6090`` como la construye la app (``savePlanTime6090``)."""
     room_per = build_room_clean_order(rooms, prefs, wind_power=wind_power, water_level=water_level,
                                       twice_clean=twice_clean)["roomPer"]
+    for r in room_per:
+        # PlanRoomListAdapter: sin agua (0 o 10) = solo aspirar (1); con agua = aspirar y fregar (3).
+        r["sweep_mode"] = 1 if r["waterlevel"] in (0, 10) else 3
     return {**plan_order_template(), "day_time": minute_of_day, "enable": int(bool(enabled)),
             "mapid": map_id, "order_name": name or "Plan", "orderid": plan_id,
             "repeat": int(bool(repeat)), "roomPer": room_per, "weekday": weekday}
