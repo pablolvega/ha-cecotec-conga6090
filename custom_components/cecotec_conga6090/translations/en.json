@@ -196,6 +196,10 @@
         "twice_clean": {
           "name": "Double pass",
           "description": "Clean twice. Empty to use each room's setting."
+        },
+        "room_settings": {
+          "name": "Per-room settings",
+          "description": "List of {room, wind_power, water_level, twice_clean} to give each room its own suction, water and double pass. They override the general ones."
         }
       }
     },

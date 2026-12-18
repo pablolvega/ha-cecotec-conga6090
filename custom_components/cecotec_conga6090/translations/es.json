@@ -196,6 +196,10 @@
         "twice_clean": {
           "name": "Doble pasada",
           "description": "Pasar dos veces. Vacío para usar la de cada estancia."
+        },
+        "room_settings": {
+          "name": "Ajustes por estancia",
+          "description": "Lista de {room, wind_power, water_level, twice_clean} para dar a cada estancia su potencia, agua y doble pasada. Mandan sobre los generales."
         }
       }
     },

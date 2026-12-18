@@ -62,6 +62,12 @@ SAVE_PLAN_SCHEMA = {
     vol.Optional("wind_power"): vol.All(vol.Coerce(int), vol.Range(min=0, max=4)),
     vol.Optional("water_level"): vol.All(vol.Coerce(int), vol.In(WATER_LEVELS)),
     vol.Optional("twice_clean"): cv.boolean,
+    vol.Optional("room_settings"): vol.All(cv.ensure_list, [vol.Schema({
+        vol.Required("room"): ROOM_REF,
+        vol.Optional("wind_power"): vol.All(vol.Coerce(int), vol.Range(min=0, max=4)),
+        vol.Optional("water_level"): vol.All(vol.Coerce(int), vol.In(WATER_LEVELS)),
+        vol.Optional("twice_clean"): cv.boolean,
+    })]),
 }
 CLEAN_ROOMS_SCHEMA = {
     vol.Required("rooms"): vol.All(cv.ensure_list, vol.Length(min=1), [ROOM_REF]),
@@ -260,16 +266,19 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
     async def async_save_plan(self, name: str, time: Any, days: list[str], plan: Any = None,
                               rooms: list[Any] | None = None, enabled: bool = True, repeat: bool = True,
                               wind_power: int | None = None, water_level: int | None = None,
-                              twice_clean: bool | None = None) -> None:
+                              twice_clean: bool | None = None,
+                              room_settings: list[dict[str, Any]] | None = None) -> None:
         """Crea una programación o, con ``plan``, reemplaza esa (mismo id)."""
         c = self.coordinator
         plan_id = self._plan(plan).plan_id if plan is not None else None
         room_ids = self._room_ids(rooms) if rooms else None
+        per_room = {self._room_ids([s["room"]])[0]: {k: s[k] for k in ("wind_power", "water_level", "twice_clean") if k in s}
+                    for s in room_settings or []}
         await self._run(c.async_plans_action(c.client.save_plan(
             c.robot_id, name=name, minute_of_day=time.hour * 60 + time.minute,
             days=[WEEKDAYS.index(d) for d in days], room_ids=room_ids, plan_id=plan_id,
             enabled=enabled, repeat=repeat, wind_power=wind_power, water_level=water_level,
-            twice_clean=twice_clean)), "guardar la programación")
+            twice_clean=twice_clean, room_settings=per_room)), "guardar la programación")
 
     async def async_delete_plan(self, plan: Any) -> None:
         c = self.coordinator

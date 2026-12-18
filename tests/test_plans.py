@@ -134,3 +134,15 @@ def test_client_rename_room() -> None:
             assert len([d for d in cloud.commands if d["control"] == "setPlanData6090"]) == sent_before
 
     run(body)
+
+
+def test_room_settings_override_general_ones() -> None:
+    from conga6090.client import apply_room_settings
+
+    prefs = {10: {"windpower": 2, "waterlevel": 10, "twiceclean": 0, "carpet": 1}}
+    out = apply_room_settings(prefs, {12: {"wind_power": 3, "water_level": 13, "twice_clean": True}},
+                              [10, 12, 13], wind_power=1)
+    assert out[10] == {"windpower": 1, "waterlevel": 10, "twiceclean": 0, "carpet": 1}
+    assert out[12] == {"windpower": 3, "waterlevel": 13, "twiceclean": 1}
+    assert out[13] == {"windpower": 1}
+    assert prefs[10]["windpower"] == 2  # no toca el original

@@ -63,6 +63,10 @@ save_plan:
     twice_clean:
       selector:
         boolean:
+    room_settings:
+      example: '[{"room": "Cocina", "wind_power": 3, "water_level": 13, "twice_clean": true}]'
+      selector:
+        object:
 delete_plan:
   target:
     entity:

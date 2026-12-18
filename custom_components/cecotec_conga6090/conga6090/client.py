@@ -676,10 +676,14 @@ class CongaClient:
                         room_ids: Iterable[int] | None = None, plan_id: int | None = None,
                         enabled: bool = True, repeat: bool = True, wind_power: int | None = None,
                         water_level: int | None = None, twice_clean: bool | None = None,
+                        room_settings: dict[int, dict[str, Any]] | None = None,
                         ) -> list[CleaningPlan]:
         """Crea (``plan_id`` None) o reemplaza una programación con ``setOrder6090`` (API.md §7.3).
 
         ``days``: 0 = lunes … 6 = domingo. ``room_ids`` None = todas las estancias del mapa.
+        ``room_settings``: ajustes de cada estancia, ``{id: {"wind_power", "water_level",
+        "twice_clean"}}`` (cada clave opcional), como la app en la pantalla de la programación.
+        Mandan sobre ``wind_power``/``water_level``/``twice_clean``, que valen para el resto.
         Devuelve las programaciones releídas del robot.
         """
         robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
@@ -705,12 +709,13 @@ class CongaClient:
             prefs = await self.get_room_preferences(robot_id)
         except CongaError:
             prefs = {}
+        prefs = apply_room_settings(prefs, room_settings, [r.room_id for r in selected], wind_power=wind_power,
+                                    water_level=water_level, twice_clean=twice_clean)
         order = build_plan_order(
             selected, prefs, name=name, minute_of_day=int(minute_of_day), weekday=mask,
             map_id=int(robot_map.map_id or robot_map.head.get("mapHeadId") or 0),
             plan_id=int(plan_id) if plan_id is not None else int(time.time()),
-            enabled=enabled, repeat=repeat, wind_power=wind_power, water_level=water_level,
-            twice_clean=twice_clean)
+            enabled=enabled, repeat=repeat)
         await self.send_to_robot(robot_id, "setOrder6090", {"order": order})
         return await self.get_plans(robot_id)
 
@@ -989,6 +994,25 @@ def plan_order_template() -> dict[str, Any]:
     """Campos de ``SubscribeTask6090.CleanOrder`` de la app, con sus valores por defecto."""
     return {"arealist": [], "day_time": 0, "enable": 1, "mapid": 0, "order_name": "", "orderid": 0,
             "repeat": 1, "roomPer": [], "virwallList": [], "weekday": 0}
+
+
+def apply_room_settings(prefs: dict[int, dict[str, Any]], settings: dict[int, dict[str, Any]] | None,
+                        room_ids: Iterable[int] = (), *,
+                        wind_power: int | None = None, water_level: int | None = None,
+                        twice_clean: bool | None = None) -> dict[int, dict[str, Any]]:
+    """Preferencias por estancia con los cambios pedidos: generales y luego los de cada estancia."""
+    general = {"windpower": wind_power, "waterlevel": water_level,
+               "twiceclean": int(twice_clean) if twice_clean is not None else None}
+    out = {rid: dict(p) for rid, p in prefs.items()}
+    ids = set(out) | set(settings or {}) | set(room_ids)
+    for rid in ids:
+        p = out.setdefault(rid, {})
+        p.update({k: v for k, v in general.items() if v is not None})
+        s = (settings or {}).get(rid) or {}
+        for src, dst in (("wind_power", "windpower"), ("water_level", "waterlevel"), ("twice_clean", "twiceclean")):
+            if s.get(src) is not None:
+                p[dst] = int(s[src])
+    return out
 
 
 def build_plan_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any]] | None = None, *,

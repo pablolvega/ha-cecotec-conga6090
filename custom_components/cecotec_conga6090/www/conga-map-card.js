@@ -48,7 +48,8 @@ const I18N = {
     newPlan: "Nueva programación", edit: "Editar", del: "Borrar", name: "Nombre", hour: "Hora",
     days: "Días", rooms: "Estancias", repeat: "Repetir cada semana", enabled: "Activa",
     delConfirm: (n) => `¿Borrar la programación «${n}»?`,
-    mapEditConfirm: "Cambiar las estancias del mapa puede borrar las programaciones del robot. ¿Seguir?", noPlans: "No hay programaciones.",
+    mapEditConfirm: "Cambiar las estancias del mapa puede borrar las programaciones del robot. ¿Seguir?",
+    allRooms: "Todas", roomOrder: "Orden y ajustes de cada estancia", up: "Subir", down: "Bajar", noPlans: "No hay programaciones.",
     dayShort: ["L", "M", "X", "J", "V", "S", "D"],
     dayLong: ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"],
     histEmpty: "Sin limpiezas en estos días.", histTotal: (n, a, t) => `${n} ${n === 1 ? "limpieza" : "limpiezas"} · ${a} m² · ${t}`,
@@ -82,7 +83,8 @@ const I18N = {
     newPlan: "New schedule", edit: "Edit", del: "Delete", name: "Name", hour: "Time",
     days: "Days", rooms: "Rooms", repeat: "Repeat weekly", enabled: "Enabled",
     delConfirm: (n) => `Delete schedule "${n}"?`,
-    mapEditConfirm: "Changing the map rooms may delete the robot's schedules. Continue?", noPlans: "No schedules.",
+    mapEditConfirm: "Changing the map rooms may delete the robot's schedules. Continue?",
+    allRooms: "All", roomOrder: "Order and settings of each room", up: "Move up", down: "Move down", noPlans: "No schedules.",
     dayShort: ["M", "T", "W", "T", "F", "S", "S"],
     dayLong: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     histEmpty: "No cleanings in these days.", histTotal: (n, a, t) => `${n} ${n === 1 ? "cleaning" : "cleanings"} · ${a} m² · ${t}`,
@@ -324,6 +326,7 @@ class CongaMapCard extends HTMLElement {
       </div>
       ${this._tab === "map" ? this._mapTabHtml() : this._tab === "plans" ? this._plansHtml() : this._historyHtml()}
     `;
+    root.querySelectorAll("[data-indeterminate]").forEach((el) => { el.indeterminate = true; });
     if (keep) {
       const el = root.querySelector(`[data-keep="${keep.key}"]`);
       if (el) { el.value = keep.value; el.focus(); try { el.setSelectionRange(keep.pos, keep.pos); } catch (_) { /* */ } }
@@ -542,52 +545,87 @@ class CongaMapCard extends HTMLElement {
   _planEditorHtml() {
     const t = this._t, e = this._planEdit;
     const rooms = this._data.rooms;
-    const fans = this._data.fan_speeds;
+    const nameOf = (id) => rooms.find((r) => r.id === id)?.name ?? `#${id}`;
+    const fans = this._data.fan_speeds.slice(0, 4);
+    const waters = Object.entries(this._data.water_options);
+    const same = (k) => e.rooms.length && e.rooms.every((r) => r[k] === e.rooms[0][k]) ? e.rooms[0][k] : null;
+    const fanSel = (val, attr) => `<select class="sel" ${attr} title="${t.power}">
+        ${val == null ? `<option value="" selected>—</option>` : ""}
+        ${fans.map((f, i) => `<option value="${i}" ${val === i ? "selected" : ""}>${t.fan[f]}</option>`).join("")}</select>`;
+    const waterSel = (val, attr) => `<select class="sel" ${attr} title="${t.water}">
+        ${val == null ? `<option value="" selected>—</option>` : ""}
+        ${waters.map(([k, v]) => `<option value="${v}" ${val === v ? "selected" : ""}>${t.waterOpt[k]}</option>`).join("")}</select>`;
+    const twiceBox = (val, attr) => `<label class="x2" title="${t.twice}"><input type="checkbox" ${attr} ${val ? "checked" : ""}
+        ${val == null ? 'data-indeterminate="1"' : ""}>×2</label>`;
+    const n = e.rooms.length;
+    const rows = e.rooms.map((r, i) => `
+      <div class="proomrow">
+        <span class="pnum">${i + 1}</span><span class="pname2">${esc(nameOf(r.id))}</span>
+        ${fanSel(r.wind_power, `data-prf="wind_power" data-pri="${i}"`)}
+        ${waterSel(r.water_level, `data-prf="water_level" data-pri="${i}"`)}
+        ${twiceBox(r.twice, `data-prf="twice" data-pri="${i}"`)}
+        <button class="icon sm" data-pmove="${i}:-1" title="${t.up}" ${i === 0 ? "disabled" : ""}><ha-icon icon="mdi:chevron-up"></ha-icon></button>
+        <button class="icon sm" data-pmove="${i}:1" title="${t.down}" ${i === n - 1 ? "disabled" : ""}><ha-icon icon="mdi:chevron-down"></ha-icon></button>
+      </div>`).join("");
+    const all = n > 1 ? `
+      <div class="proomrow all">
+        <span class="pnum"></span><span class="pname2">${t.allRooms}</span>
+        ${fanSel(same("wind_power"), 'data-prf="wind_power" data-pri="all"')}
+        ${waterSel(same("water_level"), 'data-prf="water_level" data-pri="all"')}
+        ${twiceBox(same("twice"), 'data-prf="twice" data-pri="all"')}
+        <span class="icon sm"></span><span class="icon sm"></span>
+      </div>` : "";
     return `<div class="editor">
       <label>${t.name}<input class="text" data-keep="pname" data-pf="name" maxlength="30" value="${esc(e.name)}"></label>
       <label>${t.hour}<input class="text" type="time" data-pf="time" value="${esc(e.time)}"></label>
       <div class="flabel">${t.days}</div>
       <div class="daypick">${t.dayShort.map((d, i) => `<button class="${e.days.includes(i) ? "on" : ""}" data-pday="${i}" title="${t.dayLong[i]}">${d}</button>`).join("")}</div>
       <div class="flabel">${t.rooms}</div>
-      <div class="chips pick">${rooms.map((r) => `<button class="chip ${e.rooms.includes(r.id) ? "on" : ""}" data-proom="${r.id}">${esc(r.name)}</button>`).join("")}</div>
-      <div class="pref"><span class="plabel">${t.power}</span><div class="seg">
-        ${fans.slice(0, 4).map((f, i) => `<button class="${e.wind_power === i ? "on" : ""}" data-pfan="${i}">${t.fan[f]}</button>`).join("")}
-      </div></div>
-      <div class="pref"><span class="plabel">${t.water}</span><div class="seg">
-        ${Object.entries(this._data.water_options).map(([k, v]) => `<button class="${e.water_level === v ? "on" : ""}" data-pwater="${v}">${t.waterOpt[k]}</button>`).join("")}
-      </div></div>
-      <label class="check"><input type="checkbox" data-pf="twice" ${e.twice ? "checked" : ""}> ${t.twice}</label>
+      <div class="chips pick">${rooms.map((r) => `<button class="chip ${e.rooms.some((x) => x.id === r.id) ? "on" : ""}" data-proom="${r.id}">${esc(r.name)}</button>`).join("")}</div>
+      ${n ? `<div class="flabel">${t.roomOrder}</div><div class="proomlist">${rows}${all}</div>` : ""}
       <label class="check"><input type="checkbox" data-pf="repeat" ${e.repeat ? "checked" : ""}> ${t.repeat}</label>
       <label class="check"><input type="checkbox" data-pf="enabled" ${e.enabled ? "checked" : ""}> ${t.enabled}</label>
       <div class="row">
         <button class="btn flat" data-act="plancancel">${t.cancel}</button>
-        <button class="btn" data-act="plansave" ${this._busy || !e.days.length || !e.rooms.length || !e.name.trim() ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon>${t.save}</button>
+        <button class="btn" data-act="plansave" ${this._busy || !e.days.length || !n || !e.name.trim() ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon>${t.save}</button>
       </div>
     </div>`;
   }
 
   _openPlanEditor(plan) {
-    const rooms = this._data.rooms.map((r) => r.id);
+    const known = this._data.rooms.map((r) => r.id);
+    const room = (r) => ({ id: r.id, wind_power: r.wind_power ?? 2, water_level: r.water_level ?? 10, twice: !!r.twice_clean });
     if (plan) {
-      const first = plan.rooms[0] || {};
       this._planEdit = {
         id: plan.id, name: plan.name, time: plan.time, days: [...plan.weekdays],
-        rooms: plan.rooms.map((r) => r.id).filter((id) => rooms.includes(id)),
-        wind_power: first.wind_power ?? 2, water_level: first.water_level ?? 10,
-        twice: plan.rooms.some((r) => r.twice_clean), repeat: plan.repeat, enabled: plan.enabled,
+        rooms: plan.rooms.filter((r) => known.includes(r.id)).map(room),
+        repeat: plan.repeat, enabled: plan.enabled,
       };
     } else {
-      this._planEdit = { id: null, name: "", time: "09:00", days: [], rooms, wind_power: 2, water_level: 10,
-                         twice: false, repeat: true, enabled: true };
+      this._planEdit = { id: null, name: "", time: "09:00", days: [], rooms: known.map((id) => room({ id })),
+                         repeat: true, enabled: true };
     }
+  }
+
+  _togglePlanRoom(id) {
+    const e = this._planEdit;
+    const i = e.rooms.findIndex((r) => r.id === id);
+    if (i >= 0) { e.rooms.splice(i, 1); return; }
+    const last = e.rooms[e.rooms.length - 1];  // la nueva copia los ajustes de la última
+    e.rooms.push({ id, wind_power: last?.wind_power ?? 2, water_level: last?.water_level ?? 10, twice: last?.twice ?? false });
+  }
+
+  _setPlanRoom(index, field, value) {
+    const targets = index === "all" ? this._planEdit.rooms : [this._planEdit.rooms[Number(index)]];
+    for (const r of targets) if (r) r[field] = value;
   }
 
   async _savePlan() {
     const e = this._planEdit;
     const data = {
-      name: e.name.trim(), time: `${e.time}:00`, days: e.days.sort().map((i) => DAY_KEYS[i]),
-      rooms: e.rooms, enabled: e.enabled, repeat: e.repeat, wind_power: e.wind_power,
-      water_level: e.water_level, twice_clean: e.twice,
+      name: e.name.trim(), time: `${e.time}:00`, days: [...e.days].sort().map((i) => DAY_KEYS[i]),
+      rooms: e.rooms.map((r) => r.id), enabled: e.enabled, repeat: e.repeat,
+      room_settings: e.rooms.map((r) => ({ room: r.id, wind_power: r.wind_power, water_level: r.water_level, twice_clean: r.twice })),
     };
     if (e.id != null) data.plan = e.id;
     if (await this._call(DOMAIN, "save_plan", data)) { this._planEdit = null; this._render(); }
@@ -650,9 +688,12 @@ class CongaMapCard extends HTMLElement {
       return;
     }
     if (ds.pday !== undefined) { this._toggleIn(this._planEdit.days, Number(ds.pday)); this._render(); return; }
-    if (ds.proom !== undefined) { this._toggleIn(this._planEdit.rooms, Number(ds.proom)); this._render(); return; }
-    if (ds.pfan !== undefined) { this._planEdit.wind_power = Number(ds.pfan); this._render(); return; }
-    if (ds.pwater !== undefined) { this._planEdit.water_level = Number(ds.pwater); this._render(); return; }
+    if (ds.proom !== undefined) { this._togglePlanRoom(Number(ds.proom)); this._render(); return; }
+    if (ds.pmove !== undefined) {
+      const [i, d] = ds.pmove.split(":").map(Number), list = this._planEdit.rooms;
+      if (list[i + d]) [list[i], list[i + d]] = [list[i + d], list[i]];
+      this._render(); return;
+    }
     const act = ds.act;
     if (!act) return;
     const status = this._data.status;
@@ -717,6 +758,13 @@ class CongaMapCard extends HTMLElement {
     if (el.dataset.twice !== undefined) { this._twice = el.checked; return; }
     if (el.dataset.planToggle) {
       this._call("switch", el.checked ? "turn_on" : "turn_off", { entity_id: el.dataset.planToggle }, false);
+      return;
+    }
+    if (el.dataset.prf && this._planEdit) {
+      const f = el.dataset.prf;
+      if (el.type !== "checkbox" && el.value === "") return;
+      this._setPlanRoom(el.dataset.pri, f, el.type === "checkbox" ? el.checked : Number(el.value));
+      this._render();
       return;
     }
     const f = el.dataset.pf;
@@ -909,6 +957,19 @@ const STYLE = `
   .mode { border: 1px solid var(--c-line); flex: 1 1 auto; }
   .mode.on { border-color: var(--c-accent); color: var(--c-accent); box-shadow: none; }
   .hint { font-size: .85em; color: var(--secondary-text-color); }
+  .proomlist { display: flex; flex-direction: column; gap: 6px; }
+  .proomrow { display: grid; grid-template-columns: 22px minmax(60px, 1fr) auto auto auto 30px 30px; gap: 6px; align-items: center;
+    padding: 6px 8px; border-radius: 10px; background: var(--c-soft); }
+  .proomrow.all { background: transparent; border: 1px dashed var(--c-line); }
+  .pnum { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .75em;
+    background: var(--c-accent); color: var(--text-primary-color, #fff); }
+  .proomrow.all .pnum { background: transparent; }
+  .pname2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel { font: inherit; font-size: .85em; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--c-line);
+    background: var(--card-background-color); color: var(--primary-text-color); max-width: 92px; }
+  .x2 { display: flex; align-items: center; gap: 3px; font-size: .85em; white-space: nowrap; }
+  .icon.sm { width: 30px; height: 30px; }
+  .icon.sm[disabled] { opacity: .3; }
   .mapbox { position: relative; border-radius: 14px; background: var(--c-soft); overflow: hidden; touch-action: none; }
   svg.map { width: 100%; height: ${"min(62vh, 520px)"}; display: block; user-select: none; -webkit-user-select: none; }
   .zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }

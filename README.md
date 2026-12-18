@@ -162,6 +162,8 @@ Funcionamiento:
     wind_power: 2              # opcionales; sin ellos, los de cada estancia
     water_level: 10            # 0 sin fregar, 10–13
     twice_clean: false
+    room_settings:             # opcional: ajustes de cada estancia (mandan sobre los de arriba)
+      - {room: "Cocina", wind_power: 3, water_level: 13, twice_clean: true}
   ---
   action: cecotec_conga6090.delete_plan
   target:
@@ -220,7 +222,8 @@ sola al arrancar HA). Tiene:
 - **Zona** (experimental), **Dividir** (tocar la estancia y arrastrar una línea), **Unir**
   (tocar vecinas) y **Nombre**.
 - Estado, batería, superficie y tiempo; empezar, pausar y volver a la base.
-- Pestañas de **Programaciones** (activar, crear, editar, borrar) e **Historial** (30 días).
+- Pestañas de **Programaciones** (activar, crear, editar, borrar; en cada una, el orden de las
+  estancias y la potencia, el agua y la doble pasada de cada estancia) e **Historial** (30 días).
 
 Panel → **Editar** → **Añadir tarjeta** → *Manual*:
 
