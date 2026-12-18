@@ -154,6 +154,7 @@ class CongaClient:
         self.status: dict[int, RobotStatus] = {}
         self.maps: dict[int, RobotMap] = {}
         self.poses: dict[int, Pose] = {}
+        self._poses_since_map: dict[int, int] = {}
         self._status_at: dict[int, float] = {}
         self._map_at: dict[int, float] = {}
         self._room_prefs: dict[int, dict[int, dict[str, Any]]] = {}
@@ -469,9 +470,12 @@ class CongaClient:
         rid = frame.robot_id
         if frame.type == FRAME_POSE and frame.pose:
             self.poses[rid] = frame.pose
+            self._poses_since_map[rid] = self._poses_since_map.get(rid, 0) + 1
             self._emit(EVENT_POSE, rid, frame.pose)
         elif frame.type == FRAME_LIVE_MAP and frame.maps:
             m = frame.maps[0]
+            _LOGGER.debug("Mapa en vivo: %d puntos de recorrido, robot %s, %d posiciones sueltas desde el anterior",
+                          len(m.path), m.robot, self._poses_since_map.pop(rid, 0))
             if m.is_valid():
                 self.maps[rid] = m
                 self._map_at[rid] = time.monotonic()
