@@ -610,8 +610,28 @@ Captura de la app (logcat del móvil, la app registra lo que envía y recibe), m
 
 Con la librería (mismo JSON, id y orden de la app, con `lock_device`), el robot contesta
 `result: 0` a `set_area` pero **no pasa a 35**, y `set_mode` 6/1 no hace nada o lo deja en 30
-unos segundos. Falta saber qué manda la app antes del paso 2: hay que repetir la captura
-desde que se elige el modo «Área».
+unos segundos.
+
+Captura completa (18-12-2026, desde el botón de limpiar, robot en la base con `workMode` 0):
+
+- Elegir «Área» manda `set_mode` tipo 6 **valor 0** (en la app, `stopClean` del modo zona) y
+  `get_map`. Añadir el rectángulo manda `lock_device`. «Hecho» manda `set_area` (respuesta
+  `result: 0`).
+- **El robot sigue en 0 todo el rato, también con la app.** La pantalla de configuración
+  saca el modo del `workMode` del robot (`ActivityConfiguration.workStatusToWorkMode`: 30–32
+  y 35 → «Área»), así que vuelve a «Auto» y no deja lanzar la zona.
+- Conclusión: **ningún mensaje de la app pone el robot en 35**. En la captura buena el robot
+  ya venía en 35 de una prueba anterior desde HA (`clean_zone`: 30 un segundo, sale de la
+  base, 0; luego `return_to_base` → al volver a la base quedó en 35). 35 se comporta como
+  los otros estados de «modo terminado» (14, 29, 40, 85): la app lo trata como parado y,
+  con el modo zona, `set_mode` 6/1 desde 35 sí arranca.
+- Valores de `set_mode` en la app: 1 arrancar, 0 parar, 3 pausa, 4 elegir modo (p. ej. 5/4
+  para espiral).
+
+Pendiente: averiguar por qué desde 0 el robot pasa a 30 y vuelve a 0 al salir de la base.
+Esas pruebas se hicieron con **otra sesión de la misma cuenta conectada** (ver §8.3): echa a
+HA unos 50 s después de cada reconexión, también con la app del móvil de pruebas cerrada.
+Hay que repetirlas sin esa sesión.
 
 - La zona **se queda guardada** en el mapa (`areasInfo`, tipo 200/201). Mientras esté,
   `setPlanData6090` (cambiar nombres) fallaba porque la librería se negaba a reescribir un mapa
