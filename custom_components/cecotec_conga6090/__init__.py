@@ -47,12 +47,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry) -> boo
         await coordinator.async_shutdown()
         raise
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    snapshot = _reload_relevant(entry)
+
+    async def _async_options_updated(hass: HomeAssistant, entry: CongaConfigEntry) -> None:
+        # Guardar el token nuevo tras un login no debe recargar la entrada: se cerraría el cliente
+        # y el nuevo, al entrar con ese token, echaría a la sesión que acaba de abrirse.
+        if _reload_relevant(entry) != snapshot:
+            await hass.config_entries.async_reload(entry.entry_id)
+
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: CongaConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+def _reload_relevant(entry: CongaConfigEntry) -> tuple[dict, dict]:
+    """Datos y opciones de la entrada sin el token ni el usuario de la sesión, que cambian solos."""
+    data = {k: v for k, v in entry.data.items() if k not in (CONF_TOKEN, CONF_USER_ID)}
+    return data, dict(entry.options)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: CongaConfigEntry) -> bool:

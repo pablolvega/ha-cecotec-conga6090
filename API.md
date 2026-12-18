@@ -175,6 +175,11 @@ Lo que hace la librería:
   reconexión) espera a que el socket viejo se cierre antes de abrir el nuevo, así que nunca hay
   dos sesiones vivas ni dos logins a la vez. Si una orden del usuario falla igualmente por la
   conexión (`conexión cerrada`), se reintenta una vez con la sesión nueva.
+- **la integración no se recarga al guardar el token**: tras un login con contraseña el
+  coordinador guarda el `AUTH` nuevo en la entrada, y el listener de actualización recargaba la
+  entrada entera. Se cerraba el cliente y el nuevo entraba con ese token, así que el servidor
+  echaba a la sesión recién abierta (y a veces la nueva también era expulsada al momento). Ahora
+  solo se recarga si cambian los datos u opciones que no sean el token.
 
 Estrategia recomendada para la librería:
 
