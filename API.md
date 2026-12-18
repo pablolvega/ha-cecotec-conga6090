@@ -442,6 +442,11 @@ desconectado o tarda, no llega ningún mapa.
 
 Con el WebSocket abierto, Home Assistant recibe el mapa sin hacer peticiones.
 
+**Excepto en una zona (workMode 30):** el robot sigue mandando el estado cada ~5 s, pero
+ningún mapa. Visto con el robot: el último llegó al pasar a 30 y no volvió a llegar ninguno en
+1,5 min; un `get_map` a mano devolvió uno y después tampoco llegaron más. La integración pide
+el mapa si el robot está limpiando, en pausa o volviendo y lleva 12 s sin llegar uno.
+
 ### 6.2 Formato de la trama binaria (big-endian)
 
 ```

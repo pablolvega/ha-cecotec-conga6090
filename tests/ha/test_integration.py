@@ -120,6 +120,22 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
     assert hass.states.get(vacuum).state == "cleaning"
     assert hass.states.get(_entity(hass, "sensor", "battery")).state == "80"
 
+    # Limpiando una zona el robot no manda el mapa: si lleva un rato sin llegar, se pide
+    from dataclasses import replace
+
+    from homeassistant.util import dt as dt_util
+
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    coordinator.data = replace(coordinator.data, map_updated=dt_util.utcnow() - timedelta(minutes=1))
+    asked = sum(c["control"] == "get_map" for c in cloud.commands)
+    await cloud.push_status(workMode=30, chargeStatus=0)
+    for _ in range(100):
+        await hass.async_block_till_done()
+        if sum(c["control"] == "get_map" for c in cloud.commands) > asked:
+            break
+        await asyncio.sleep(0.02)
+    assert sum(c["control"] == "get_map" for c in cloud.commands) == asked + 1
+
     await cloud.push_status(faultCode=500)
     for _ in range(50):
         await hass.async_block_till_done()

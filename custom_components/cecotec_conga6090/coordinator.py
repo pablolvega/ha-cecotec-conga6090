@@ -43,6 +43,7 @@ from .const import (
     CONF_USER_ID,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAP_POLL_WHILE_ACTIVE,
     MAP_REFRESH_IDLE,
     MAP_STALE_WHILE_CLEANING,
     MAX_SCAN_INTERVAL,
@@ -96,6 +97,7 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}", private=True)
         self._last_state: str | None = None
         self._map_due = True
+        self._map_polling = False
         self._closed = False
         self._map_blob: str | None = None  # mapa comprimido para la caché
         self._unsub_client = client.add_listener(self._on_client_event)
@@ -176,6 +178,7 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
         if event == EVENT_STATUS:
             self._track_transition(payload)
             self.async_set_updated_data(replace(self.data, status=payload, status_from_server=False))
+            self._maybe_poll_map(payload)
         elif event == EVENT_MAP:
             self.async_set_updated_data(self._with_map(self.data, payload))
         elif event == EVENT_PLANS:
@@ -195,6 +198,33 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
         if self._last_state in ACTIVE_STATES and status.state not in ACTIVE_STATES:
             self._map_due = True
         self._last_state = status.state
+
+    @callback
+    def _maybe_poll_map(self, status: RobotStatus) -> None:
+        """Pide el mapa si el robot está limpiando y no lo ha mandado él solo hace poco.
+
+        El estado llega cada ~5 s y reinicia el temporizador de la consulta periódica, así que
+        mientras limpia esa consulta no llega a ejecutarse: hay que pedirlo desde aquí. Con una
+        zona el robot no manda el mapa por su cuenta, y sin esto no se veía ni su posición ni el
+        recorrido hasta volver a la base.
+        """
+        if self._map_polling or self._closed or status.state not in ACTIVE_STATES:
+            return
+        updated = self.data.map_updated
+        if updated is not None and dt_util.utcnow() - updated < MAP_POLL_WHILE_ACTIVE:
+            return
+        self._map_polling = True
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_poll_map(), f"{DOMAIN} pedir mapa")
+
+    async def _async_poll_map(self) -> None:
+        try:
+            # La trama que llega como respuesta ya actualiza el mapa (evento EVENT_MAP).
+            await self.client.get_map(self.robot_id, force=True, timeout=10.0)
+        except CongaError as err:
+            _LOGGER.debug("No se pudo pedir el mapa mientras limpia (%s)", err)
+        finally:
+            self._map_polling = False
 
     def _need_map(self, status: RobotStatus | None) -> bool:
         if self.data.map is None or self._map_due:

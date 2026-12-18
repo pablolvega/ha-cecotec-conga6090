@@ -21,6 +21,9 @@ DEFAULT_SCAN_INTERVAL: Final = 60
 # como mucho, cada hora. Mientras limpia llega solo (push) cada ~10 s.
 MAP_REFRESH_IDLE: Final = timedelta(hours=1)
 MAP_STALE_WHILE_CLEANING: Final = timedelta(minutes=2)
+# Limpiando, el robot suele mandar el mapa solo cada ~10 s; en una zona (workMode 30) no lo manda
+# y hay que pedirlo. Se pide si lleva este tiempo sin llegar.
+MAP_POLL_WHILE_ACTIVE: Final = timedelta(seconds=12)
 
 STORAGE_VERSION: Final = 1
 STORAGE_SAVE_DELAY: Final = 30  # s
