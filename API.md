@@ -704,6 +704,11 @@ cuando llega `set_mode` 6/1 (la app manda lo mismo: `PlanAreaAddFragment.startCl
 | 4 (limpieza de una estancia en pausa) | 30 y limpia la zona; al acabar vuelve a la base ✅ (dos veces) |
 | 35 (zona terminada) | 30 y limpia (captura de la app) |
 
+No se ha conseguido llevar el robot a 35 a propósito. Probado, siempre acaba en 0: mandarlo a la
+base a mitad de una zona; `set_mode` 6/0 en la base; `set_area` + `set_mode` 6/1 en la base
+(30 un instante) seguido de volver a la base. Una zona que empieza desde la estancia en pausa
+tampoco manda posición ni recorrido en los mapas (§6.1).
+
 Lo que hace la librería: si el robot no está en 4, 30, 31 o 35, manda limpiar la estancia donde
 cae la zona (`setRoomCleanPlan`), espera a que salga de la base (`chargeStatus` 0), la pausa
 (`set_mode` 0/2) y después manda `set_area` + `set_mode` 6/1. Hay que esperar a que salga: en
