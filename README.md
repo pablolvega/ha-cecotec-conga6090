@@ -116,6 +116,8 @@ y reinicia.
 | `binary_sensor.<robot>_problema` | Encendido si el robot informa de un código que no es de funcionamiento normal (atributo `codigo`) |
 | `switch.<robot>_plan_<nombre>` | Uno por programación: activarla o desactivarla (aparecen y desaparecen solos) |
 | `text.<robot>_nombre_de_<estancia>` | Uno por estancia: escribir un nombre nuevo lo cambia en el robot (y en la app) |
+| `select.<robot>_nivel_de_agua` | Agua por defecto (sin agua, baja, media, alta). La potencia es la `fan_speed` del aspirador |
+| `binary_sensor.<robot>_sesion_en_la_nube` | Conectado a la nube; atributos `otra_sesion` (la app te ha echado), `reintento_en_s` |
 
 Funcionamiento:
 
@@ -127,9 +129,10 @@ Funcionamiento:
   vez por hora (`getOrder6090`). Desde la 0.1.4 se pueden crear, cambiar, activar y borrar
   (ver abajo). Si las cambias en la app, HA lo verá en la siguiente lectura (o con
   **Actualizar mapa**/recargar la integración).
-- **Nombre de las estancias:** se cambian con las entidades `text` o la acción `rename_room`.
-  Por seguridad, si el mapa tiene paredes virtuales o zonas prohibidas, se rechaza (hay que
-  hacerlo desde la app): reenviarlas no está verificado y se podrían borrar.
+- **Nombre de las estancias:** se cambian con las entidades `text`, la acción `rename_room` o la
+  tarjeta. Por seguridad, si el mapa tiene paredes virtuales o zonas prohibidas, se rechaza
+  (hay que hacerlo desde la app): reenviarlas no está verificado y se podrían borrar. Las zonas
+  de limpieza que se quedan guardadas en el mapa se borran solas antes de renombrar.
 - **Mapa y estancias de respaldo:** se guarda siempre el último mapa válido y la última
   lista de estancias, también tras reiniciar HA. Un mapa vacío o un error nunca los sustituye.
 - **Varias estancias a la vez**, desde una automatización:
@@ -174,7 +177,62 @@ Funcionamiento:
     name: Salón
   ```
 
-### El mapa en un panel
+- **Más acciones** (todas con el aspirador como destino; coordenadas en **mm** del mapa, eje Y
+  hacia arriba, las mismas que el atributo `rooms` de la imagen):
+
+  | Acción | Qué hace |
+  |---|---|
+  | `cecotec_conga6090.clean_rooms` | Limpiar estancias con potencia (`wind_power` 0–3), agua (`water_level` 10–13) y doble pasada |
+  | `cecotec_conga6090.split_room` | Dividir una estancia con una línea `[[x1, y1], [x2, y2]]`; se alarga hasta las paredes |
+  | `cecotec_conga6090.merge_rooms` | Unir dos o más estancias vecinas |
+  | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). **Experimental: el robot lo acepta pero aún no limpia** (API.md §7.6) |
+  | `cecotec_conga6090.get_history` | Historial de limpiezas (devuelve datos; `days`, por defecto 30) |
+  | `vacuum.send_command` `clear_zones` | Borrar las zonas de limpieza guardadas en el mapa |
+
+  Tras dividir o unir estancias, revisa las programaciones: en una prueba el robot se quedó sin
+  ellas.
+
+### La app del móvil y Home Assistant a la vez
+
+La nube de Cecotec solo admite **una sesión por cuenta**. Cuando la app se conecta, echa a HA
+(`kick_out`), y la app vuelve a conectarse sola cada vez que la echan, así que no pueden estar
+conectadas las dos a la vez, y la app no permite compartir el robot con otra cuenta.
+
+Lo que hace la integración (desde la 0.1.6):
+
+- Si la echan, espera antes de volver a conectarse (1 min, luego 2, 4… hasta 30 min) en vez de
+  pelearse con la app. `binary_sensor.<robot>_sesion_en_la_nube` lo muestra y la tarjeta avisa.
+- Una orden tuya (limpiar, renombrar, programar…) **se conecta en el momento**, sin esperar,
+  y entonces es la app la que pierde la sesión.
+- Con la app cerrada (no en segundo plano) todo funciona normal.
+
+En resumen: se puede usar la app de vez en cuando, pero mientras esté abierta HA no recibe el
+estado; si quieres usar sobre todo HA, cierra la app del todo.
+
+### Tarjeta del mapa (incluida)
+
+La integración trae su propia tarjeta, `custom:conga-map-card`, sin instalar nada más (se carga
+sola al arrancar HA). Tiene:
+
+- Mapa con las estancias en colores y sus nombres, la base, el robot y el recorrido; zoom con
+  los botones, pellizcando o con Ctrl + rueda.
+- **Estancias:** tocarlas en el orden de limpieza, elegir potencia, agua y doble pasada, y limpiar.
+- **Zona** (experimental), **Dividir** (tocar la estancia y arrastrar una línea), **Unir**
+  (tocar vecinas) y **Nombre**.
+- Estado, batería, superficie y tiempo; empezar, pausar y volver a la base.
+- Pestañas de **Programaciones** (activar, crear, editar, borrar) e **Historial** (30 días).
+
+Panel → **Editar** → **Añadir tarjeta** → *Manual*:
+
+```yaml
+type: custom:conga-map-card
+entity: vacuum.conga_6090
+```
+
+Queda mejor en una vista de tipo **Panel** (una sola tarjeta a todo el ancho). Es un diseño
+propio: no usa logos, iconos ni textos de la app oficial.
+
+### El mapa en un panel (imagen)
 
 Panel → **Editar** → **Añadir tarjeta** → **Imagen** (o **Entidad de imagen**) → entidad
 `image.<robot>_mapa`. En YAML:
@@ -250,8 +308,8 @@ map_modes:
         label: {text: Salón, x: -400, y: 0, offset_y: 35}
 ```
 
-La limpieza de una zona dibujada (rectángulo) no está activada: falta verificar `set_area`
-(ver API.md §5.5).
+La limpieza de una zona dibujada (rectángulo) es experimental: ver `clean_zone` arriba y
+API.md §7.6.
 
 ## Pruebas
 
@@ -277,4 +335,8 @@ La limpieza de una zona dibujada (rectángulo) no está activada: falta verifica
 | Limpiar toda la casa, pausar, reanudar, volver a base | ✅ verificado |
 | Limpiar una o varias estancias | ✅ va directo a la estancia elegida; falta ver que al terminar vuelve a la base |
 | Parar | 🧪 sin verificar |
-| Limpiar una zona dibujada en el mapa | 🔜 futuro (`set_area` + `set_mode` tipo 6, ver API.md §5.5) |
+| Limpiar una zona dibujada en el mapa | ❌ el robot acepta `set_area` + `set_mode` 6 pero no limpia (API.md §7.6) |
+| Dividir y unir estancias | ✅ verificado |
+| Cambiar nombre de estancias | ✅ verificado (también con zonas guardadas en el mapa) |
+| Programaciones (leer, crear, activar, borrar) | ✅ verificado |
+| Convivir con la app abierta | ⚠️ una sesión por cuenta: HA espera y las órdenes reconectan (ver arriba) |

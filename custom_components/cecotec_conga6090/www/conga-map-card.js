@@ -47,10 +47,11 @@ const I18N = {
     noMap: "Todavía no hay mapa.", loading: "Cargando…",
     newPlan: "Nueva programación", edit: "Editar", del: "Borrar", name: "Nombre", hour: "Hora",
     days: "Días", rooms: "Estancias", repeat: "Repetir cada semana", enabled: "Activa",
-    delConfirm: (n) => `¿Borrar la programación «${n}»?`, noPlans: "No hay programaciones.",
+    delConfirm: (n) => `¿Borrar la programación «${n}»?`,
+    mapEditConfirm: "Cambiar las estancias del mapa puede borrar las programaciones del robot. ¿Seguir?", noPlans: "No hay programaciones.",
     dayShort: ["L", "M", "X", "J", "V", "S", "D"],
     dayLong: ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"],
-    histEmpty: "Sin limpiezas en estos días.", histTotal: (n, a, t) => `${n} limpiezas · ${a} m² · ${t}`,
+    histEmpty: "Sin limpiezas en estos días.", histTotal: (n, a, t) => `${n} ${n === 1 ? "limpieza" : "limpiezas"} · ${a} m² · ${t}`,
     days30: "Últimos 30 días", newName: "Nombre nuevo", splitRoom: (r) => `Dividir «${r}»`,
     allRooms: "Todas", min: "min", fault: "Aviso del robot", orderHint: "orden",
     done: "Hecho",
@@ -80,10 +81,11 @@ const I18N = {
     noMap: "No map yet.", loading: "Loading…",
     newPlan: "New schedule", edit: "Edit", del: "Delete", name: "Name", hour: "Time",
     days: "Days", rooms: "Rooms", repeat: "Repeat weekly", enabled: "Enabled",
-    delConfirm: (n) => `Delete schedule "${n}"?`, noPlans: "No schedules.",
+    delConfirm: (n) => `Delete schedule "${n}"?`,
+    mapEditConfirm: "Changing the map rooms may delete the robot's schedules. Continue?", noPlans: "No schedules.",
     dayShort: ["M", "T", "W", "T", "F", "S", "S"],
     dayLong: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    histEmpty: "No cleanings in these days.", histTotal: (n, a, t) => `${n} cleanings · ${a} m² · ${t}`,
+    histEmpty: "No cleanings in these days.", histTotal: (n, a, t) => `${n} ${n === 1 ? "cleaning" : "cleanings"} · ${a} m² · ${t}`,
     days30: "Last 30 days", newName: "New name", splitRoom: (r) => `Split "${r}"`,
     allRooms: "All", min: "min", fault: "Robot warning", orderHint: "order",
     done: "Done",
@@ -293,6 +295,9 @@ class CongaMapCard extends HTMLElement {
     const root = this.shadowRoot.querySelector(".root");
     root.addEventListener("click", (ev) => this._onClick(ev));
     root.addEventListener("change", (ev) => this._onChange(ev));
+    root.addEventListener("keydown", (ev) => {  // Enter en el campo de nombre = Guardar
+      if (ev.key === "Enter" && ev.target.dataset?.keep === "rename") this.shadowRoot.querySelector('button[data-act="rename"]')?.click();
+    });
     root.addEventListener("pointerdown", (ev) => this._onPointerDown(ev));
     root.addEventListener("pointermove", (ev) => this._onPointerMove(ev));
     root.addEventListener("pointerup", (ev) => this._onPointerUp(ev));
@@ -616,7 +621,8 @@ class CongaMapCard extends HTMLElement {
         type: "call_service", domain: DOMAIN, service: "get_history", service_data: { days: 30 },
         target: { entity_id: this._config.entity }, return_response: true,
       });
-      this._history = { records: res?.response?.records || [] };
+      const r = res?.response || {};
+      this._history = { records: (r[this._config.entity] || r).records || [] };  // respuesta agrupada por entidad
     } catch (err) {
       this._history = { error: err?.message || String(err), records: [] };
     } finally {
@@ -679,6 +685,7 @@ class CongaMapCard extends HTMLElement {
         break;
       }
       case "split": {
+        if (this._data.plans?.length && !confirm(t.mapEditConfirm)) break;
         const s = this._split;
         const a = this._toWorld(...s.a), b = this._toWorld(...s.b);
         const line = [a, b].map((p) => p.map((v) => Math.round(v * 1000)));
@@ -686,6 +693,7 @@ class CongaMapCard extends HTMLElement {
         break;
       }
       case "merge":
+        if (this._data.plans?.length && !confirm(t.mapEditConfirm)) break;
         if (await this._call(DOMAIN, "merge_rooms", { rooms: [...this._selected] })) { this._selected = []; this._scheduleFetch(0); }
         break;
       case "rename": {
@@ -840,7 +848,7 @@ class CongaMapCard extends HTMLElement {
   }
 
   _onWheel(ev) {
-    if (!ev.target.closest("svg.map")) return;
+    if (!ev.target.closest("svg.map") || !(ev.ctrlKey || ev.metaKey)) return;  // sin Ctrl, la rueda desplaza la página
     ev.preventDefault();
     const [cx, cy] = this._eventSvg(ev);
     this._zoomTo(this._view, ev.deltaY > 0 ? 1.15 : 1 / 1.15, cx, cy);

@@ -531,6 +531,7 @@ class CongaClient:
         result = _maybe_json(await self.request("GET", const.SVC_USER_BIND, None))
         return [Device.from_bind(d) for d in result or [] if isinstance(d, dict)]
 
+    @user_action
     async def get_history(self, robot_id: int, days: int = 60) -> list[CleaningRecord]:
         end = int(time.time() * 1000)
         query = urlencode({"endTime": end, "page": 1, "pageSize": 2000, "robotId": robot_id,

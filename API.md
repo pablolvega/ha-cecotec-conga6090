@@ -134,14 +134,26 @@ Si se manda `lang: ""`, el servidor responde `LANG: "en"`, así que hay que envi
 ```
 
 Tras este aviso **el servidor cierra el WebSocket** (código 1006) y la app reconecta con
-`login_token`. Pasó **dos veces en 4 minutos** durante la segunda captura (21:24:30 y 21:26:09).
-Hipótesis: la cuenta solo admite una sesión de app a la vez, y otro dispositivo o la propia
-app reconectando expulsa a la anterior. Hay que tratarlo como algo normal:
+`login_token`. La cuenta **solo admite una sesión a la vez**: cada login (con contraseña o con
+token) expulsa a la sesión anterior de la misma cuenta. ✅
 
-- reconectar con `login_token`, con espera para no pelearse con la otra sesión;
-- **usar una cuenta Cecotec aparte para Home Assistant** y compartir con ella el robot
-  desde la app (`UserDeviceSharing…`), para que la app del móvil y HA no se expulsen entre sí.
-  Pendiente de confirmar.
+Cómo reacciona la app (`BaseActivity.onPushMessage`): al recibir `kick_out` vuelve a abrir el
+WebSocket enseguida (`MasterRequest.initWebSocket`) y entra otra vez, así que **mientras la app
+esté abierta (o viva en segundo plano) siempre gana**. Visto en el log de HA el 18-12-2026: con
+la app abierta, HA y la app se expulsaron 238 veces en 6,5 h (HA reconectaba a los 60 s y la app
+lo echaba a los 30–90 s). Un login de la app también invalida el token de HA
+(`login_token` → `code=9`), y HA tiene que volver a entrar con la contraseña.
+
+En la app 1.8.0 no hay forma de compartir el robot con otra cuenta (no aparece ningún servicio
+ni pantalla de compartir), así que no se puede usar una cuenta aparte para HA.
+
+Lo que hace la librería:
+
+- tras un `kick_out`, espera 1 min antes de reconectar, y dobla la espera con cada expulsión
+  seguida (2, 4, 8… hasta 30 min). Una sesión que dura 10 min pone la cuenta a cero;
+- las consultas periódicas respetan la espera, pero **las órdenes del usuario reconectan en el
+  momento** (y echan a la app, que volverá a entrar en cuanto se abra);
+- solo se avisa en el log de la primera expulsión de cada racha.
 
 Estrategia recomendada para la librería:
 
@@ -327,12 +339,31 @@ existe en el APK, pero la app del 6090 no lo usa. Es una segunda opción si fall
 
 ### 5.5 Otros comandos del APK 🔎 (referencia)
 
-`set_preference` (potencia/agua), `set_direct` (control manual), `set_navigation`,
+`set_direct` (control manual), `set_navigation`,
 `set_mult_navigation` (ir a un punto), `set_area` / `set_virwall` (zonas y paredes virtuales),
 `setOrder6090` / `deleteOrder6090` (programaciones, §7.2), `set_quiet_time`, `set_voice`,
 `get_consumables` / `set_consumables`, `get_device_info`, `setSaveMap`, `splitRoom` / `mergeRooms`.
 
-Renombrar estancias: `setPlanData6090` (§7.4).
+Renombrar estancias: `setPlanData6090` (§7.4). Dividir y unir: §7.5. Zonas: §7.6.
+
+### 5.6 Potencia y agua por defecto: `set_preference` ⚠️
+
+Del APK (`PowWaterSettingDialog.setCleanPreference` → `MasterRequest.setDevicePreference`):
+la plantilla de `set_mode` (§5.2) con `control: "set_preference"`, `type` = qué se cambia y
+`value` = el nivel.
+
+| `type` | Qué | `value` (botones de la app) |
+|---|---|---|
+| 1 | Potencia | 0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto |
+| 2 | Agua | 10 sin agua, 11 baja, 12 media, 13 alta |
+
+El estado (§4.3) trae los valores actuales en `cleanPerference` y `waterlevel`.
+Probado el 18-12-2026: **el robot no contesta** con un push `set_preference` (a los 15 s no
+había llegado nada) y el estado siguió igual. Puede que haga falta algo más que no se ve en el
+APK; falta una captura de la app. Por eso la tarjeta manda la potencia y el agua dentro de la
+orden de limpieza (`windpower` / `waterlevel` de cada estancia en `setRoomCleanPlan`, §5.3),
+que sí funciona, y la librería, tras mandar `set_preference`, relee el estado y avisa si no ha
+cambiado.
 
 ---
 
@@ -492,6 +523,67 @@ Los datos salen del mapa (`roomDataInfo`: `roomName`, `roomTypeId`, `meterialId`
 ni zonas prohibidas (`virtualWalls`, `areasInfo`), porque su conversión a `virwallList` no está
 verificada: reenviar la lista vacía las borraría. Verificado con el robot real (renombrar una
 estancia, releer el mapa y devolverle su nombre).
+
+### 7.5 Dividir y unir estancias (`splitRoom`, `mergeRooms`) ✅
+
+Del APK (`ActivityCleanPlan.saveSplitRoom` → `MasterRequest.saveSplitRoom`, y `mergeRooms`).
+Verificados con el robot real el 18-12-2026 (dividir una estancia, ver las dos en el mapa y
+volver a unirlas).
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],"data":{"control":"splitRoom",
+  "mapId":<mapHeadId>,"roomId":12,"startX":-2.5,"startY":1.0,"endX":0.75,"endY":1.0}}
+
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],"data":{"control":"mergeRooms",
+  "mapId":<mapHeadId>,"roomsId":[[12,16]]}}
+```
+
+- `startX…endY` en **metros** del mapa: celda × `resolution` + `minX`/`minY`
+  (la app redondea a la celda, sin sumar media celda).
+- La línea que dibuja el usuario se **prolonga hasta el borde de la estancia**
+  (`NewSpliter.findContourLineT`). Antes la app **rellena los huecos** de la estancia
+  (muebles, obstáculos): si la línea se corta en el primer obstáculo interior, los extremos no
+  tocan el borde y el robot responde `result: -1`. Pasó con la primera versión de la librería.
+- La estancia nueva recibe un id libre y **el mismo nombre** que la original; conviene
+  renombrarla (§7.4).
+- `mergeRooms` solo une estancias que se tocan. La que sobrevive se queda con el id menor.
+- El robot contesta con un push del mismo `control` y `result: 0`; el mapa con las estancias
+  nuevas llega 2–6 s después (la librería lo vuelve a pedir hasta ver el cambio).
+- Tras dividir y volver a unir, el robot se quedó **sin programaciones** (`getOrder6090` devolvía
+  `orders: []`); no está claro si las borra el robot al cambiar las estancias o fue otra cosa,
+  pero conviene revisarlas después. La tarjeta avisa antes de dividir o unir.
+
+### 7.6 Limpiar zonas: `set_area` + `set_mode` tipo 6 ❌ (sin resolver)
+
+La primera prueba (zonas dentro de `setRoomCleanPlan`, en `arealist`) **no funciona**: el robot
+arranca 2 s, da el código 2006 y vuelve a la base. La app (`ActivityCleanAreaEdit.startClean`)
+hace dos pasos:
+
+```json
+{"clientType":"ROBOT","targets":[<ROBOT_ID>],"data":{"control":"set_area",
+  "map_head_id":<mapHeadId>,"clean_plan_id":0,"VirwallCount":1,
+  "virwallList":[{"Count":4,"ID":1,"Type":200,
+                  "PointList":[{"PointX":"1.0","PointY":"2.0"},{"PointX":"2.0","PointY":"2.0"},
+                               {"PointX":"2.0","PointY":"3.0"},{"PointX":"1.0","PointY":"3.0"}]}]}}
+```
+
+y después `set_mode` con `type: 6`, `value: 1` (§5.2).
+
+- `Type` 200 = limpiar la zona una vez, 201 = dos pasadas (`GlobalRender.getAreaByteInfo`).
+- Puntos en metros del mapa (sin desplazamiento: `pantalla × resolution / screenResolution`),
+  **como texto** (`String.valueOf(float)`), rectángulo en sentido antihorario. Hasta 5 zonas.
+- `savePrecinctsAreaMap` (smali) arma exactamente este JSON y lo manda por
+  `sweeper-transmit/transmit/to_bind`; `startClean` solo manda `set_mode` 6 si el mapa ya tiene
+  zonas (`AppCache.areaDatas`).
+
+Resultado con el robot real (18-12-2026, dos zonas distintas): el robot contesta `result: 0` a
+`set_area` y a `set_mode`, pasa unos segundos a `workMode` 30 y vuelve a 0 **sin limpiar**.
+Falta capturar el tráfico de la app haciendo una limpieza por zonas para ver qué cambia.
+
+- La zona **se queda guardada** en el mapa (`areasInfo`, tipo 200/201). Mientras esté,
+  `setPlanData6090` (cambiar nombres) fallaba porque la librería se negaba a reescribir un mapa
+  con zonas. Ahora la librería las borra antes de renombrar.
+- Borrar las zonas: `set_area` con `"VirwallCount":0,"virwallList":[]` (comando `clear_zones`).
 
 ### 7.3 Historial ✅
 
