@@ -192,6 +192,7 @@ Funcionamiento:
   | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). **Experimental: el robot lo acepta pero aún no limpia**; falta un paso previo que hace la app (API.md §7.6) |
   | `cecotec_conga6090.get_history` | Historial de limpiezas (devuelve datos; `days`, por defecto 30) |
   | `vacuum.send_command` `clear_zones` | Borrar las zonas de limpieza guardadas en el mapa |
+  | `vacuum.send_command` `robot_command` | Para depurar: manda un comando tal cual al robot (`params: {"control": "get_status"}`) y deja la respuesta en el log |
 
   Tras dividir o unir estancias, revisa las programaciones: en una prueba el robot se quedó sin
   ellas.

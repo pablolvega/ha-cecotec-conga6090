@@ -23,6 +23,7 @@ from .const import (
     FAN_SPEEDS,
     HISTORY_DAYS,
     COMMAND_REFRESH_MAP,
+    COMMAND_ROBOT,
     MAX_ZONES,
     MM_PER_M,
     SERVICE_CLEAN_ROOMS,
@@ -236,6 +237,14 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
             return
         if command == COMMAND_CLEAR_ZONES:
             await self._run(self.coordinator.async_edit_rooms(client.clear_zones(robot)), "borrar las zonas")
+            return
+        if command == COMMAND_ROBOT:
+            # Para depurar: un comando tal cual al robot, p. ej. {"control": "set_mode", "type": 6, "value": 1}.
+            data = dict(params) if isinstance(params, dict) else {}
+            control = data.pop("control", None)
+            if not control:
+                raise ServiceValidationError('Indica el comando: {"control": "get_status", ...}')
+            await self._run(client.robot_command(robot, str(control), data), f"mandar {control}")
             return
         if command != COMMAND_CLEAN_ROOMS:
             raise ServiceValidationError(f"Comando desconocido: {command}")

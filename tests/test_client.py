@@ -286,6 +286,19 @@ def test_heartbeat_like_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
     assert beats[0] == {"traceId": "0", "method": "", "service": "heart-beat", "content": ""}
 
 
+def test_robot_command_passthrough() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            reply = await c.robot_command(ROBOT_ID, "set_mode", {"type": 6, "value": 0})
+            assert reply is not None and reply["control"] == "set_mode"
+            assert await c.robot_command(ROBOT_ID, "set_preference", {"type": 1, "value": 2, "wait": False}) is None
+
+    cloud = run(body)
+    cmds = [cmd for cmd in cloud.commands if cmd["control"] in ("set_mode", "set_preference")]
+    assert cmds[0] == {"control": "set_mode", "type": 6, "value": 0}
+    assert cmds[1] == {"control": "set_preference", "type": 1, "value": 2}
+
+
 def test_parse_bind_list_formats() -> None:
     from conga6090.client import _parse_id_list
 

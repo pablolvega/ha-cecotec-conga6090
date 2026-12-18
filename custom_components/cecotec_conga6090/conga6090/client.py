@@ -921,6 +921,16 @@ class CongaClient:
                 fut.cancel()
 
     @user_action
+    async def robot_command(self, robot_id: int, control: str, data: dict[str, Any] | None = None, *,
+                            wait: bool = True) -> dict[str, Any] | None:
+        """Manda un comando tal cual al robot (para depurar) y registra la respuesta en el log."""
+        data = dict(data or {})
+        wait = bool(data.pop("wait", wait))
+        reply = await self.send_to_robot(robot_id, control, data, wait=wait)
+        _LOGGER.info("Comando %s %s → %s", control, _dumps(data), _dumps(reply) if reply is not None else "(sin esperar)")
+        return reply
+
+    @user_action
     async def clear_zones(self, robot_id: int) -> RobotMap:
         """Borra las zonas de limpieza guardadas en el mapa (``set_area`` vacío). Devuelve el mapa releído."""
         robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
