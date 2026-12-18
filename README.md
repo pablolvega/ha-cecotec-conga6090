@@ -189,7 +189,7 @@ Funcionamiento:
   | `cecotec_conga6090.clean_rooms` | Limpiar estancias con potencia (`wind_power` 0–3), agua (`water_level` 10–13) y doble pasada |
   | `cecotec_conga6090.split_room` | Dividir una estancia con una línea `[[x1, y1], [x2, y2]]`; se alarga hasta las paredes |
   | `cecotec_conga6090.merge_rooms` | Unir dos o más estancias vecinas |
-  | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). **Experimental: el robot lo acepta pero aún no limpia**; falta un paso previo que hace la app (API.md §7.6) |
+  | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). Si el robot está parado, primero arranca y pausa la limpieza de la estancia de la zona, porque el robot solo acepta zonas desde una limpieza en pausa (API.md §7.6) |
   | `cecotec_conga6090.get_history` | Historial de limpiezas (devuelve datos; `days`, por defecto 30) |
   | `vacuum.send_command` `clear_zones` | Borrar las zonas de limpieza guardadas en el mapa |
   | `vacuum.send_command` `robot_command` | Para depurar: manda un comando tal cual al robot (`params: {"control": "get_status"}`) y deja la respuesta en el log |
@@ -320,8 +320,7 @@ map_modes:
         label: {text: Salón, x: -400, y: 0, offset_y: 35}
 ```
 
-La limpieza de una zona dibujada (rectángulo) es experimental: ver `clean_zone` arriba y
-API.md §7.6.
+Para limpiar una zona dibujada (rectángulo) usa `clean_zone` (ver arriba y API.md §7.6).
 
 ## Pruebas
 

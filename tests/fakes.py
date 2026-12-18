@@ -137,6 +137,7 @@ class FakeCloud:
         self.logins = {"password": 0, "token": 0}
         self.valid_tokens = {TOKEN}
         self.connections = 0
+        self.work_mode = 0  # como el robot: 1 limpiando, 4 en pausa, 30 limpiando una zona
         self.send_empty_map = False
         self.room_names: dict[int, str] = {}
         self.map_walls = False
@@ -239,8 +240,12 @@ class FakeCloud:
             await ws.send_str(json.dumps({"tag": "sweeper-transmit/to_bind",
                                           "content": {**content, "did": robot_id}}))
 
+        async def set_work_mode(mode: int) -> None:
+            self.work_mode = mode
+            await push({**STATUS, "control": "status", "workMode": mode})
+
         if control == "get_status":
-            await push({**STATUS, "control": "get_status"})
+            await push({**STATUS, "control": "get_status", "workMode": self.work_mode})
         elif control == "get_map":
             await push({"result": 0, "control": "get_map", "type": 0})
             if self.send_empty_map:
@@ -250,9 +255,7 @@ class FakeCloud:
                 await ws.send_bytes(live_map_frame(names=self.room_names, walls=self.map_walls,
                                                    layout=self.map_layout))
         elif control == "set_area" and data.get("VirwallCount"):
-            # Como el robot real: contesta y, al rato, avisa de que tiene la zona (workMode 35).
             await push({"result": 0, "control": control})
-            await push({**STATUS, "control": "status", "workMode": 35})
         elif control == "getMapAll":
             await push({"result": 0, "control": "getMapAll"})
             await ws.send_bytes(saved_maps_frame())
@@ -275,6 +278,14 @@ class FakeCloud:
             self.map_layout = "merged"
             await push({"result": 0, "control": control})
         elif control == "set_mode":
-            await push({"result": 0, "control": "set_mode", "value": data["value"], "ctrltype": 1})
+            await push({"result": 0, "control": "set_mode", "value": data["value"], "ctrltype": data["type"]})
+            # Como el robot real: la zona solo arranca desde una limpieza en pausa o en modo zona.
+            if (data["type"], data["value"]) == (6, 1):
+                await set_work_mode(30 if self.work_mode in (4, 30, 31, 35) else 0)
+            elif (data["type"], data["value"]) == (0, 2) and self.work_mode == 1:
+                await set_work_mode(4)
+        elif control == "setRoomCleanPlan":
+            await push({"result": 0, "control": control})
+            await set_work_mode(1)
         else:
             await push({"result": 0, "control": control})

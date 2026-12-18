@@ -62,7 +62,9 @@ WORK_MODES_RETURNING = frozenset({WORK_MODE_RETURNING, 12, 13, 21, 26, 32, 38, 4
 WORK_MODES_ERROR = frozenset({11, 28, 33, 39, 48, 84})
 # Parado al terminar un modo, o con una zona guardada lista para arrancar (35)
 WORK_MODES_IDLE = frozenset({WORK_MODE_IDLE, 14, 22, 23, 29, 35, 40, 49, 85})
-WORK_MODE_ZONE_READY = 35
+WORK_MODE_ZONE_READY = 35  # zona terminada o parada
+# Estados desde los que set_mode 6 arranca una zona (con el robot parado no hace nada)
+WORK_MODES_ZONE_START = frozenset({WORK_MODE_PAUSED, 30, 31, WORK_MODE_ZONE_READY})
 
 # set_mode: campo "type"
 MODE_TYPE_CLEAN = 0

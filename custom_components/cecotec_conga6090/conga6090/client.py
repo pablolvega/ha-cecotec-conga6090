@@ -64,7 +64,7 @@ ROOM_EDIT_TIMEOUT = 20.0
 ROOM_EDIT_MAP_DELAY = 2.0
 ROOM_EDIT_MAP_TRIES = 5
 MIN_ZONE_SIDE = 0.3  # m
-ZONE_READY_TIMEOUT = 10.0  # s que se espera a que el robot dé la zona por guardada (workMode 35)
+ZONE_PAUSE_TIMEOUT = 10.0  # s que se espera a que la limpieza previa a la zona quede en pausa
 PREFERENCE_SETTLE = 1.5  # s entre set_preference y releer el estado
 
 # Órdenes del usuario: pueden reconectar aunque se esté esperando tras un kick_out.
@@ -890,18 +890,39 @@ class CongaClient:
         if not areas:
             raise CongaError("no hay zonas que limpiar")
         robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
-        # La app no arranca hasta que el usuario pulsa «Limpiar», y para entonces el robot ya ha
-        # pasado a workMode 35 (zona guardada). Arrancar antes lo deja en 30 un momento y vuelve a 0.
-        async with self._watch_work_mode(robot_id, {const.WORK_MODE_ZONE_READY}) as ready:
-            await self.send_to_robot(robot_id, "set_area", {
-                "map_head_id": _map_head_id(robot_map), "clean_plan_id": 0,
-                "VirwallCount": len(areas), "virwallList": areas,
-            })
-            try:
-                await asyncio.wait_for(asyncio.shield(ready), ZONE_READY_TIMEOUT)
-            except asyncio.TimeoutError:
-                _LOGGER.debug("El robot no avisó de la zona guardada; se arranca igualmente")
+        status = await self.get_status(robot_id, force=True)
+        if status.work_mode not in const.WORK_MODES_ZONE_START:
+            await self._pause_in_room(robot_id, robot_map, areas)
+        await self.send_to_robot(robot_id, "set_area", {
+            "map_head_id": _map_head_id(robot_map), "clean_plan_id": 0,
+            "VirwallCount": len(areas), "virwallList": areas,
+        })
         await self.set_mode(robot_id, const.MODE_TYPE_ZONE, const.MODE_VALUE_START)
+
+    async def _pause_in_room(self, robot_id: int, robot_map: RobotMap, areas: list[dict[str, Any]]) -> None:
+        """Deja el robot con una limpieza en pausa, el único estado desde el que arranca una zona.
+
+        Parado (workMode 0), en la base o fuera, el robot acepta ``set_area`` y ``set_mode`` 6
+        pero no limpia (API.md §7.6). Se empieza a limpiar la estancia de la primera zona y se
+        pausa enseguida, antes de que se aleje de la base.
+        """
+        pts = areas[0]["PointList"]
+        cx = sum(float(p["PointX"]) for p in pts) / len(pts)
+        cy = sum(float(p["PointY"]) for p in pts) / len(pts)
+        room = robot_map.room_at(cx, cy)
+        if room is None:
+            rooms = robot_map.rooms
+            if not rooms:
+                raise CongaError("el mapa no tiene estancias: no se puede preparar la zona")
+            room = rooms[0].room_id
+        _LOGGER.debug("Zona: se arranca y pausa la estancia %s para que el robot la acepte", room)
+        async with self._watch_work_mode(robot_id, set(const.WORK_MODES_PAUSED)) as paused:
+            await self.clean_rooms(robot_id, [room])
+            await self.pause(robot_id)
+            try:
+                await asyncio.wait_for(asyncio.shield(paused), ZONE_PAUSE_TIMEOUT)
+            except asyncio.TimeoutError:
+                _LOGGER.debug("El robot no avisó de la pausa; se manda la zona igualmente")
 
     @contextlib.asynccontextmanager
     async def _watch_work_mode(self, robot_id: int, modes: set[int]) -> AsyncIterator[asyncio.Future[None]]:

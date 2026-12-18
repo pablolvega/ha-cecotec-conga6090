@@ -587,7 +587,7 @@ volver a unirlas).
   `orders: []`); no está claro si las borra el robot al cambiar las estancias o fue otra cosa,
   pero conviene revisarlas después. La tarjeta avisa antes de dividir o unir.
 
-### 7.6 Limpiar zonas: `set_area` + `set_mode` tipo 6 ❌ (sin resolver)
+### 7.6 Limpiar zonas: `set_area` + `set_mode` tipo 6 ✅ (desde una limpieza en pausa)
 
 La primera prueba (zonas dentro de `setRoomCleanPlan`, en `arealist`) **no funciona**: el robot
 arranca 2 s, da el código 2006 y vuelve a la base. La app (`ActivityCleanAreaEdit.startClean`)
@@ -644,9 +644,29 @@ Captura completa (18-12-2026, desde el botón de limpiar, robot en la base con `
   para espiral).
 
 Pendiente: averiguar por qué desde 0 el robot pasa a 30 y vuelve a 0 al salir de la base.
-Las expulsiones de esas pruebas no eran otra sesión, sino la falta de latido (§3.3). Repetida
-con la 0.2.7, sin expulsiones: `set_area` y `set_mode` 6/1 contestan `result: 0` y el robot
-sigue en 0 en la base, sin pasar por 30. Desde 0 no arranca ni con la app.
+Las expulsiones de esas pruebas no eran otra sesión, sino la falta de latido (§3.3).
+
+**Resuelto (18-12-2026, 0.2.9).** Lo que decide si la zona arranca es el `workMode` del robot
+cuando llega `set_mode` 6/1 (la app manda lo mismo: `PlanAreaAddFragment.startClean` solo hace
+`setCleanMode(6, 1)`):
+
+| `workMode` antes de la zona | Resultado |
+|---|---|
+| 0 en la base | nada, o 30 un instante, sale de la base y vuelve a 0 |
+| 0 fuera de la base | nada (tampoco reenviando `set_mode` 6/1) |
+| 4 (limpieza de una estancia en pausa) | 30 y limpia la zona; al acabar vuelve a la base ✅ (dos veces) |
+| 35 (zona terminada) | 30 y limpia (captura de la app) |
+
+Lo que hace la librería: si el robot no está en 4, 30, 31 o 35, manda limpiar la estancia donde
+cae la zona (`setRoomCleanPlan`), la pausa enseguida (`set_mode` 0/2, el robot apenas se mueve)
+y después `set_area` + `set_mode` 6/1. En la prueba (robot en la base) pasó a 30 al segundo, se
+mantuvo en 30 ~1:45 con la zona de 1,6 × 1,7 m y volvió a la base (`faultCode` 2102 de camino,
+2103 al llegar, `workMode` 0).
+
+- Ni `set_mode` 6/0 antes de `set_area` (lo que manda la app al elegir «Área») ni arrancar
+  desde fuera de la base cambian nada si el robot está en 0.
+- El robot gasta la zona en cada intento: tras un intento fallido hay que volver a mandar
+  `set_area`.
 
 - La zona **se queda guardada** en el mapa (`areasInfo`, tipo 200/201). Mientras esté,
   `setPlanData6090` (cambiar nombres) fallaba porque la librería se negaba a reescribir un mapa

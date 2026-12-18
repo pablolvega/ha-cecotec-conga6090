@@ -354,8 +354,10 @@ def test_clean_zones_payload() -> None:
                 await c.clean_zones(ROBOT_ID, [(0, 0, 1)])
 
     cloud = run(body)
-    controls = [cmd["control"] for cmd in cloud.commands]
-    assert "setRoomCleanPlan" not in controls
+    controls = [cmd["control"] for cmd in cloud.commands if cmd["control"] in ("setRoomCleanPlan", "set_mode", "set_area")]
+    # Robot parado: primero una limpieza de la estancia que se pausa, luego la zona.
+    assert controls[:4] == ["setRoomCleanPlan", "set_mode", "set_area", "set_mode"]
+    assert cloud.work_mode == 30
     area = next(cmd for cmd in cloud.commands if cmd["control"] == "set_area")
     zone_id = area["virwallList"][0].pop("ID")
     assert 0 < zone_id < 1 << 24  # aleatorio, como la app
@@ -364,8 +366,19 @@ def test_clean_zones_payload() -> None:
                         "Count": 4, "Type": 201,
                         "PointList": [{"PointX": "-0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "-0.2"},
                                       {"PointX": "0.5", "PointY": "-0.2"}, {"PointX": "0.5", "PointY": "0.4"}]}]}
-    mode = cloud.commands[controls.index("set_area") + 1]
-    assert (mode["control"], mode["type"], mode["value"]) == ("set_mode", 6, 1)
+    modes = [(cmd["type"], cmd["value"]) for cmd in cloud.commands if cmd["control"] == "set_mode"]
+    assert modes[:2] == [(0, 2), (6, 1)]
+
+
+def test_clean_zones_from_paused_skips_room_start() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        cloud.work_mode = 4
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.clean_zones(ROBOT_ID, [(0.5, 0.4, -0.5, -0.2)])
+
+    cloud = run(body)
+    controls = [cmd["control"] for cmd in cloud.commands]
+    assert "setRoomCleanPlan" not in controls and cloud.work_mode == 30
 
 
 def test_clean_zones_do_not_block_renaming() -> None:
