@@ -742,6 +742,9 @@ class CongaClient:
         if len(name) > 30:
             raise CongaError("el nombre no puede tener más de 30 caracteres")
         robot_map = await self.get_map(robot_id, force=True)
+        if _clean_zones_only(robot_map):
+            # Zonas de limpieza que quedan guardadas tras clean_zones: se quitan antes.
+            robot_map = await self.clear_zones(robot_id)
         payload = build_map_plan(robot_map, {int(room_id): name})
         await self.send_to_robot(robot_id, "setPlanData6090", payload)
         return await self.get_map(robot_id, force=True)
@@ -843,6 +846,16 @@ class CongaClient:
             "VirwallCount": len(areas), "virwallList": areas,
         })
         await self.set_mode(robot_id, const.MODE_TYPE_ZONE, const.MODE_VALUE_START)
+
+    @user_action
+    async def clear_zones(self, robot_id: int) -> RobotMap:
+        """Borra las zonas de limpieza guardadas en el mapa (``set_area`` vacío). Devuelve el mapa releído."""
+        robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
+        await self.send_to_robot(robot_id, "set_area", {
+            "map_head_id": _map_head_id(robot_map), "clean_plan_id": 0, "VirwallCount": 0, "virwallList": [],
+        })
+        await asyncio.sleep(ROOM_EDIT_MAP_DELAY)
+        return await self.get_map(robot_id, force=True)
 
     @user_action
     async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
@@ -992,7 +1005,7 @@ def build_plan_order(rooms: Iterable[Room], prefs: dict[int, dict[str, Any]] | N
 def build_map_plan(robot_map: RobotMap, names: dict[int, str]) -> dict[str, Any]:
     """Datos de ``setPlanData6090`` (``userSelectMapPlan6090`` de la app) con nombres cambiados."""
     data = robot_map.data
-    if data.get("virtualWalls") or data.get("areasInfo"):
+    if data.get("virtualWalls") or (data.get("areasInfo") and not _clean_zones_only(robot_map)):
         raise CongaError("el mapa tiene paredes virtuales o zonas prohibidas: cambia el nombre desde "
                          "la app de Cecotec (reenviarlas desde aquí no está verificado)")
     rooms = [r for r in data.get("roomDataInfo") or [] if "roomId" in r]
@@ -1014,6 +1027,14 @@ def build_map_plan(robot_map: RobotMap, names: dict[int, str]) -> dict[str, Any]
         "roomTypeId": int(r.get("roomTypeId") or 0),
     } for r in rooms]
     return {"mapName": map_name, "mapid": map_id, "roomInfo": room_info, "virwallList": []}
+
+
+def _clean_zones_only(robot_map: RobotMap) -> bool:
+    """True si el mapa solo tiene zonas de limpieza (tipo 200/201), sin paredes ni zonas prohibidas."""
+    areas = robot_map.data.get("areasInfo") or []
+    clean_types = {const.AREA_TYPE_CLEAN, const.AREA_TYPE_CLEAN_TWICE}
+    return bool(areas) and not robot_map.data.get("virtualWalls") and all(
+        a.get("type") in clean_types for a in areas)
 
 
 def _parse_id_list(value: Any) -> list[int]:

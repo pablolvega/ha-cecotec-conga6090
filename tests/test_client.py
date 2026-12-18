@@ -292,3 +292,18 @@ def test_clean_zones_payload() -> None:
                                       {"PointX": "0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "0.4"}]}]}
     mode = cloud.commands[controls.index("set_area") + 1]
     assert (mode["control"], mode["type"], mode["value"]) == ("set_mode", 6, 1)
+
+
+def test_clean_zones_do_not_block_renaming() -> None:
+    from conga6090.client import _clean_zones_only, build_map_plan
+    from conga6090.mapdata import RobotMap
+
+    base = {"mapHead": {"mapHeadId": 5}, "roomDataInfo": [{"roomId": 10, "roomName": "A"}]}
+    zone = RobotMap(data={**base, "areasInfo": [{"type": 200, "points": []}]})
+    nogo = RobotMap(data={**base, "areasInfo": [{"type": 3, "points": []}]})
+    wall = RobotMap(data={**base, "virtualWalls": [{"type": 1, "points": []}]})
+    assert _clean_zones_only(zone) and not _clean_zones_only(nogo) and not _clean_zones_only(wall)
+    assert build_map_plan(zone, {10: "B"})["roomInfo"][0]["roomName"] == "B"
+    for m in (nogo, wall):
+        with pytest.raises(CongaError, match="paredes virtuales"):
+            build_map_plan(m, {10: "B"})

@@ -19,6 +19,7 @@ import voluptuous as vol
 from .conga6090 import CleaningPlan, CongaError
 from .const import (
     COMMAND_CLEAN_ROOMS,
+    COMMAND_CLEAR_ZONES,
     FAN_SPEEDS,
     HISTORY_DAYS,
     COMMAND_REFRESH_MAP,
@@ -223,6 +224,9 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
         client, robot = self._client_robot
         if command == COMMAND_REFRESH_MAP:
             await self.coordinator.async_refresh_map()
+            return
+        if command == COMMAND_CLEAR_ZONES:
+            await self._run(self.coordinator.async_edit_rooms(client.clear_zones(robot)), "borrar las zonas")
             return
         if command != COMMAND_CLEAN_ROOMS:
             raise ServiceValidationError(f"Comando desconocido: {command}")
