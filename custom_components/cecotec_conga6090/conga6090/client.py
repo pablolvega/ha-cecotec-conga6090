@@ -149,6 +149,7 @@ class CongaClient:
         self._closing = False
         self._authenticated = False
         self._kicked = False
+        self._sessions = 0  # contador de WebSockets abiertos, para el log
         self._dying = False  # llegó un kick_out y el WebSocket aún no se ha cerrado
         self._kick_streak = 0  # expulsiones seguidas sin una sesión estable entre medias
         self._connected_at = 0.0
@@ -289,6 +290,8 @@ class CongaClient:
         self._authenticated = False
         self._dying = False
         self._locked.clear()
+        self._sessions += 1
+        _LOGGER.debug("Sesión %d: WebSocket abierto", self._sessions)
         self._reader = asyncio.create_task(self._read_loop(self._ws), name="conga6090-reader")
 
     def _stop_heartbeat(self) -> None:
@@ -311,6 +314,8 @@ class CongaClient:
 
     async def _close_ws(self) -> None:
         ws, reader = self._ws, self._reader
+        if ws is not None:
+            _LOGGER.debug("Sesión %d: se cierra el WebSocket desde el cliente", self._sessions)
         self._ws = None
         self._stop_heartbeat()
         self._authenticated = False
@@ -374,7 +379,7 @@ class CongaClient:
         if self._kick_code is not None:
             reason += f", kick_out {self._kick_code}: {const.KICK_REASONS.get(self._kick_code, 'motivo desconocido')}"
             self._kick_code = None
-        _LOGGER.info("Desconectado de la nube de Cecotec (%s)", reason)
+        _LOGGER.info("Desconectado de la nube de Cecotec (%s) [sesión %d]", reason, self._sessions)
         self._ws = None
         self._stop_heartbeat()
         self._authenticated = False
@@ -567,6 +572,7 @@ class CongaClient:
                     "versionName": const.APP_VERSION_NAME,
                 }, _auth=True)
                 self._apply_login(result)
+                _LOGGER.debug("Sesión %d: login con token", self._sessions)
                 return
             except CongaApiError as err:
                 _LOGGER.info("Token rechazado (%s); se intentará con la contraseña", err)
@@ -588,6 +594,7 @@ class CongaClient:
         except CongaApiError as err:
             raise CongaAuthError(f"login rechazado: {err}") from err
         self._apply_login(result)
+        _LOGGER.debug("Sesión %d: login con contraseña", self._sessions)
 
     def _apply_login(self, result: Any) -> None:
         if not isinstance(result, dict):
