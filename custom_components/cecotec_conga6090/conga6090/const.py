@@ -19,9 +19,23 @@ SVC_LOGOUT = "sweeper-app-user/auth/logout"
 SVC_USER_BIND = "sweeper-robot-center/app/get_user_bind"
 SVC_TO_BIND = "sweeper-transmit/transmit/to_bind"
 SVC_HISTORY = "sweeper-report/app/sweeping_info"
+SVC_HEART_BEAT = "heart-beat"
 
 TAG_TO_BIND = "sweeper-transmit/to_bind"
 TAG_KICK_OUT = "kick_out"
+# Contenido del kick_out (RobotNetWork.receiveTextMessage de la app). Solo 4 y 5 son otra sesión.
+KICK_NO_HEARTBEAT = 1
+KICK_NOT_LOGGED_IN = 2
+KICK_NO_SESSION = 3
+KICK_REPLACED_LAZY = 4
+KICK_REPLACED = 5
+KICK_REASONS = {
+    KICK_NO_HEARTBEAT: "no recibió el latido",
+    KICK_NOT_LOGGED_IN: "sin sesión iniciada",
+    KICK_NO_SESSION: "el servidor perdió la sesión",
+    KICK_REPLACED_LAZY: "otra sesión con la misma cuenta",
+    KICK_REPLACED: "otra sesión con la misma cuenta",
+}
 
 # workMode
 WORK_MODE_IDLE = 0
@@ -91,6 +105,7 @@ DEFAULT_TWICE_CLEAN = 0
 
 # Uso razonable de la nube
 MIN_QUERY_INTERVAL = 30.0  # segundos entre consultas de estado/mapa al robot
+HEARTBEAT_INTERVAL = 15.0  # la app manda heart-beat cada 15 s; sin él el servidor echa a los ~50 s
 RECONNECT_MIN_DELAY = 10.0
 RECONNECT_MAX_DELAY = 300.0
 RECONNECT_AFTER_KICK = 60.0  # tras kick_out (otra sesión con la misma cuenta); se dobla en cada racha

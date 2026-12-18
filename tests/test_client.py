@@ -251,6 +251,41 @@ def test_second_kick_keeps_its_own_wait(monkeypatch: pytest.MonkeyPatch) -> None
     run(body)
 
 
+def test_kick_without_heartbeat_reconnects_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """kick_out 1 (no llegó el latido) no es otra sesión: se reconecta sin la espera larga."""
+    monkeypatch.setattr(const, "RECONNECT_MIN_DELAY", 0.05)
+    monkeypatch.setattr(const, "RECONNECT_AFTER_KICK", 30.0)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url, auto_reconnect=True)
+        events: list[str] = []
+        c.add_listener(lambda ev, rid, data: events.append(ev))
+        await c.connect()
+        await cloud.kick_out(1)
+        for _ in range(100):
+            if cloud.connections == 2 and c.connected:
+                break
+            await asyncio.sleep(0.02)
+        assert c.connected and not c.kicked and c.kick_streak == 0
+        assert EVENT_KICKED not in events
+        await c.close()
+
+    run(body)
+
+
+def test_heartbeat_like_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(const, "HEARTBEAT_INTERVAL", 0.05)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url):
+            await asyncio.sleep(0.2)
+
+    cloud = run(body)
+    beats = [r for r in cloud.requests if r["service"] == "heart-beat"]
+    assert len(beats) >= 2
+    assert beats[0] == {"traceId": "0", "method": "", "service": "heart-beat", "content": ""}
+
+
 def test_parse_bind_list_formats() -> None:
     from conga6090.client import _parse_id_list
 

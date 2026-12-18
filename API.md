@@ -134,7 +134,22 @@ Si se manda `lang: ""`, el servidor responde `LANG: "en"`, así que hay que envi
 ```
 
 Tras este aviso **el servidor cierra el WebSocket** (código 1006) y la app reconecta con
-`login_token`. La cuenta **solo admite una sesión a la vez**: cada login (con contraseña o con
+`login_token`. El `content` dice el motivo (`RobotNetWork.receiveTextMessage` de la app):
+
+| `content` | Motivo (texto de la app) | Qué hace la app |
+|---|---|---|
+| 1 | no llegó el latido (没收到心跳) | reconecta |
+| 2 | sin sesión iniciada | reconecta |
+| 3 | el servidor no tiene la sesión | reconecta |
+| 4 | conexión sustituida por otra (cierre diferido) | reconecta |
+| 5 | conexión sustituida por otra (cierre inmediato) | reconecta |
+
+**Latido**: la app manda cada 15 s `{"traceId":"0","method":"","service":"heart-beat","content":""}`
+(`RobotNetWork.HeartBeatRunnable`). Hasta la 0.2.6 la librería no lo mandaba y el servidor la
+echaba unos 50 s después de cada conexión, también con la app cerrada (18-12-2026: en el log de
+HA, una expulsión ~50 s después de cada reconexión durante toda la mañana). Esas expulsiones se
+tomaban por «otra sesión» y HA esperaba hasta 30 min. Desde la 0.2.7 manda el latido y solo
+trata como otra sesión los motivos 4 y 5 (o uno desconocido); con 1–3 reconecta enseguida. La cuenta **solo admite una sesión a la vez**: cada login (con contraseña o con
 token) expulsa a la sesión anterior de la misma cuenta. ✅
 
 Cómo reacciona la app (`BaseActivity.onPushMessage`): al recibir `kick_out` vuelve a abrir el
@@ -714,8 +729,8 @@ estancias. Pero las capturas y el APK muestran dos mecanismos que lo explican.
 - Sí provoca desconexiones (`kick_out`), y el mapa depende de que el robot conteste.
 - **El fallo visible es de la app**: no aguanta bien las reconexiones y no guarda el último
   mapa y las últimas estancias válidos.
-- La causa exacta de los `kick_out` está por confirmar. Hipótesis: otra sesión con la misma
-  cuenta, como otro móvil con la app o una reconexión de la propia app.
+- Causa de los `kick_out`: el motivo va en el aviso (§3.3). 1 = no llegó el latido, 4–5 = otra
+  sesión con la misma cuenta.
 
 **Consecuencia para Home Assistant:**
 

@@ -33,6 +33,7 @@ Funcionamiento:
 
 - **Una conexión WebSocket por cliente.** Con `auto_reconnect=True`, si se corta o el
   servidor manda `kick_out`, vuelve a entrar con el token, esperando de 10 s a 5 min.
+  Manda el latido de la app (`heart-beat` cada 15 s): sin él el servidor echa a los ~50 s.
 - **Avisos sin consultar.** `add_listener(cb)` recibe `status`, `map`, `pose`, `kicked`...
   Mientras limpia, el robot manda solo el estado, el mapa (cada ~10 s) y su posición.
 - **Límite de consultas.** `get_status` y `get_map` no preguntan al robot más de una vez
@@ -202,6 +203,10 @@ La nube de Cecotec solo admite **una sesión por cuenta**. Cuando la app se cone
 conectadas las dos a la vez, y la app no permite compartir el robot con otra cuenta.
 
 Lo que hace la integración (desde la 0.1.6):
+
+- Desde la 0.2.7 manda el latido de la app y mira el motivo del `kick_out`: solo espera si es
+  otra sesión (motivos 4 y 5). Antes el servidor la echaba a los ~50 s de cada conexión por no
+  mandar el latido, y eso se confundía con la app abierta.
 
 - Si la echan, espera antes de volver a conectarse (1 min, luego 2, 4… hasta 30 min) en vez de
   pelearse con la app. `binary_sensor.<robot>_sesion_en_la_nube` lo muestra y la tarjeta avisa.

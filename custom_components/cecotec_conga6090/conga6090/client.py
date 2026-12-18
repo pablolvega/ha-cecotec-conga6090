@@ -133,6 +133,8 @@ class CongaClient:
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._reader: asyncio.Task | None = None
         self._reconnect_task: asyncio.Task | None = None
+        self._heartbeat: asyncio.Task | None = None
+        self._kick_code: int | None = None  # contenido del último kick_out
         self._connect_lock = asyncio.Lock()
         self._closing = False
         self._authenticated = False
@@ -232,6 +234,7 @@ class CongaClient:
             self._kicked = False
             self._retry_at = 0.0
             self._connected_at = time.monotonic()
+            self._heartbeat = asyncio.create_task(self._heartbeat_loop(self._ws), name="conga6090-heartbeat")
             self._emit(EVENT_CONNECTED, None)
 
     async def close(self) -> None:
@@ -260,9 +263,28 @@ class CongaClient:
         self._locked.clear()
         self._reader = asyncio.create_task(self._read_loop(self._ws), name="conga6090-reader")
 
+    def _stop_heartbeat(self) -> None:
+        if self._heartbeat is not None and self._heartbeat is not asyncio.current_task():
+            self._heartbeat.cancel()
+        self._heartbeat = None
+
+    async def _heartbeat_loop(self, ws: aiohttp.ClientWebSocketResponse | None) -> None:
+        """Latido de la app (``heart-beat`` cada 15 s). Sin él el servidor echa con kick_out 1."""
+        msg = _dumps({"traceId": "0", "method": "", "service": const.SVC_HEART_BEAT, "content": ""})
+        while ws is not None and ws is self._ws and not ws.closed:
+            await asyncio.sleep(const.HEARTBEAT_INTERVAL)
+            if ws is not self._ws or ws.closed:
+                return
+            try:
+                await ws.send_str(msg)
+            except (aiohttp.ClientError, ConnectionResetError, RuntimeError) as err:
+                _LOGGER.debug("No se pudo mandar el latido: %s", err)
+                return
+
     async def _close_ws(self) -> None:
         ws, reader = self._ws, self._reader
         self._ws = None
+        self._stop_heartbeat()
         self._authenticated = False
         if ws is not None and not ws.closed:
             with contextlib.suppress(Exception):
@@ -318,8 +340,12 @@ class CongaClient:
             self._on_disconnect(reason)
 
     def _on_disconnect(self, reason: str) -> None:
-        _LOGGER.info("Desconectado de la nube de Cecotec (%s%s)", reason, ", kick_out" if self._kicked else "")
+        if self._kick_code is not None:
+            reason += f", kick_out {self._kick_code}: {const.KICK_REASONS.get(self._kick_code, 'motivo desconocido')}"
+            self._kick_code = None
+        _LOGGER.info("Desconectado de la nube de Cecotec (%s)", reason)
         self._ws = None
+        self._stop_heartbeat()
         self._authenticated = False
         self._locked.clear()
         self._fail_all(CongaConnectionError(f"conexión cerrada ({reason})"))
@@ -372,6 +398,15 @@ class CongaClient:
     def _handle_text(self, o: dict[str, Any]) -> None:
         tag = o.get("tag")
         if tag == const.TAG_KICK_OUT:
+            try:
+                self._kick_code = int(str(o.get("content")).strip())
+            except ValueError:
+                self._kick_code = None
+            if self._kick_code in (const.KICK_NO_HEARTBEAT, const.KICK_NOT_LOGGED_IN, const.KICK_NO_SESSION):
+                # No es otra sesión: la app reconecta en el momento y nosotros también.
+                _LOGGER.debug("El servidor ha cerrado la sesión (kick_out %s: %s); se reconecta",
+                              self._kick_code, const.KICK_REASONS[self._kick_code])
+                return
             first = self._kick_streak == 0 or (
                 self._connected_at and time.monotonic() - self._connected_at >= const.KICK_STABLE_AFTER)
             # Solo se avisa de la primera expulsión de una racha; el resto va a debug.

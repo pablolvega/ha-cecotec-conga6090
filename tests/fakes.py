@@ -168,9 +168,10 @@ class FakeCloud:
         if self.runner:
             await self.runner.cleanup()
 
-    async def kick_out(self) -> None:
+    async def kick_out(self, code: int = 5) -> None:
+        """Expulsión. 5 = otra sesión con la misma cuenta; 1 = no llegó el latido."""
         ws = self.sockets[-1]
-        await ws.send_str(json.dumps({"tag": "kick_out", "content": "1"}))
+        await ws.send_str(json.dumps({"tag": "kick_out", "content": str(code)}))
         await ws.close(code=1006)
 
     async def push_status(self, **changes: Any) -> None:
