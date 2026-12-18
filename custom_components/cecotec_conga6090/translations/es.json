@@ -57,6 +57,7 @@
           "cleaning": "Limpiando",
           "paused": "En pausa",
           "returning": "Volviendo a la base",
+          "error": "Con un fallo",
           "unknown": "Desconocido"
         }
       },

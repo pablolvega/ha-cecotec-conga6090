@@ -22,7 +22,7 @@ from .coordinator import CongaConfigEntry, CongaCoordinator
 from .entity import CongaEntity
 from .plans import describe, next_run
 
-STATES = ["docked", "idle", "cleaning", "paused", "returning", "unknown"]
+STATES = ["docked", "idle", "cleaning", "paused", "returning", "error", "unknown"]
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -33,6 +33,7 @@ STATE_ES = {
     "cleaning": "limpiando",
     "paused": "en pausa",
     "returning": "volviendo a la base",
+    "error": "con un fallo",
     "unknown": "desconocido",
 }
 

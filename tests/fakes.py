@@ -248,6 +248,10 @@ class FakeCloud:
                 await ws.send_bytes(pose_frame(0.1, 0.2, 0.3))
                 await ws.send_bytes(live_map_frame(names=self.room_names, walls=self.map_walls,
                                                    layout=self.map_layout))
+        elif control == "set_area" and data.get("VirwallCount"):
+            # Como el robot real: contesta y, al rato, avisa de que tiene la zona (workMode 35).
+            await push({"result": 0, "control": control})
+            await push({**STATUS, "control": "status", "workMode": 35})
         elif control == "getMapAll":
             await push({"result": 0, "control": "getMapAll"})
             await ws.send_bytes(saved_maps_frame())

@@ -29,6 +29,26 @@ WORK_MODE_CLEANING = 1
 WORK_MODE_PAUSED = 4
 WORK_MODE_RETURNING = 5
 WORK_MODE_RESUMING = 10
+# Modos con su propio juego de valores (constantes WORK_MODE_* de la app). Visto con el robot:
+# 35 al guardar una zona y 30 al limpiarla.
+WORK_MODES_CLEANING = frozenset({
+    WORK_MODE_CLEANING, WORK_MODE_RESUMING,
+    2,   # manual
+    6,   # punto fijo
+    7,   # navegando
+    20,  # espiral
+    25,  # bordes
+    30,  # zona
+    36,  # fregado
+    45,  # explorando
+    81,  # alfombra
+})
+WORK_MODES_PAUSED = frozenset({WORK_MODE_PAUSED, 9, 27, 31, 37, 46, 82})
+WORK_MODES_RETURNING = frozenset({WORK_MODE_RETURNING, 12, 13, 21, 26, 32, 38, 47, 83})
+WORK_MODES_ERROR = frozenset({11, 28, 33, 39, 48, 84})
+# Parado al terminar un modo, o con una zona guardada lista para arrancar (35)
+WORK_MODES_IDLE = frozenset({WORK_MODE_IDLE, 14, 22, 23, 29, 35, 40, 49, 85})
+WORK_MODE_ZONE_READY = 35
 
 # set_mode: campo "type"
 MODE_TYPE_CLEAN = 0

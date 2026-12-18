@@ -24,7 +24,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any
 from urllib.parse import urlencode
 
@@ -63,6 +63,7 @@ ROOM_EDIT_TIMEOUT = 20.0
 ROOM_EDIT_MAP_DELAY = 2.0
 ROOM_EDIT_MAP_TRIES = 5
 MIN_ZONE_SIDE = 0.3  # m
+ZONE_READY_TIMEOUT = 10.0  # s que se espera a que el robot dé la zona por guardada (workMode 35)
 PREFERENCE_SETTLE = 1.5  # s entre set_preference y releer el estado
 
 # Órdenes del usuario: pueden reconectar aunque se esté esperando tras un kick_out.
@@ -848,11 +849,35 @@ class CongaClient:
         if not areas:
             raise CongaError("no hay zonas que limpiar")
         robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
-        await self.send_to_robot(robot_id, "set_area", {
-            "map_head_id": _map_head_id(robot_map), "clean_plan_id": 0,
-            "VirwallCount": len(areas), "virwallList": areas,
-        })
+        # La app no arranca hasta que el usuario pulsa «Limpiar», y para entonces el robot ya ha
+        # pasado a workMode 35 (zona guardada). Arrancar antes lo deja en 30 un momento y vuelve a 0.
+        async with self._watch_work_mode(robot_id, {const.WORK_MODE_ZONE_READY}) as ready:
+            await self.send_to_robot(robot_id, "set_area", {
+                "map_head_id": _map_head_id(robot_map), "clean_plan_id": 0,
+                "VirwallCount": len(areas), "virwallList": areas,
+            })
+            try:
+                await asyncio.wait_for(asyncio.shield(ready), ZONE_READY_TIMEOUT)
+            except asyncio.TimeoutError:
+                _LOGGER.debug("El robot no avisó de la zona guardada; se arranca igualmente")
         await self.set_mode(robot_id, const.MODE_TYPE_ZONE, const.MODE_VALUE_START)
+
+    @contextlib.asynccontextmanager
+    async def _watch_work_mode(self, robot_id: int, modes: set[int]) -> AsyncIterator[asyncio.Future[None]]:
+        """Futuro que se completa con el primer aviso de estado con alguno de ``modes``."""
+        fut: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+        def _listener(event: str, rid: int | None, data: Any) -> None:
+            if event == EVENT_STATUS and rid == robot_id and data.work_mode in modes and not fut.done():
+                fut.set_result(None)
+
+        remove = self.add_listener(_listener)
+        try:
+            yield fut
+        finally:
+            remove()
+            if not fut.done():
+                fut.cancel()
 
     @user_action
     async def clear_zones(self, robot_id: int) -> RobotMap:

@@ -9,7 +9,10 @@ from tests.fakes import ROBOT_ID, STATUS
 @pytest.mark.parametrize(
     ("work_mode", "charge", "state"),
     [(0, 1, "docked"), (0, 0, "idle"), (1, 0, "cleaning"), (10, 0, "cleaning"),
-     (4, 0, "paused"), (5, 0, "returning"), (77, 0, "unknown")],
+     (4, 0, "paused"), (5, 0, "returning"), (77, 0, "unknown"),
+     # zona: 35 guardada, 30 limpiando, 31 pausa, 32 volviendo, 33 fallo
+     (35, 1, "docked"), (35, 0, "idle"), (30, 1, "cleaning"), (30, 0, "cleaning"),
+     (31, 0, "paused"), (32, 0, "returning"), (33, 0, "error"), (25, 0, "cleaning")],
 )
 def test_state(work_mode: int, charge: int, state: str) -> None:
     st = RobotStatus.from_push({**STATUS, "workMode": work_mode, "chargeStatus": charge})

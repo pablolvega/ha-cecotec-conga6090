@@ -8,11 +8,11 @@ from collections.abc import Iterable
 from typing import Any
 
 from .const import (
-    WORK_MODE_CLEANING,
-    WORK_MODE_IDLE,
-    WORK_MODE_PAUSED,
-    WORK_MODE_RESUMING,
-    WORK_MODE_RETURNING,
+    WORK_MODES_CLEANING,
+    WORK_MODES_ERROR,
+    WORK_MODES_IDLE,
+    WORK_MODES_PAUSED,
+    WORK_MODES_RETURNING,
 )
 
 STATE_DOCKED = "docked"
@@ -20,6 +20,7 @@ STATE_IDLE = "idle"
 STATE_CLEANING = "cleaning"
 STATE_PAUSED = "paused"
 STATE_RETURNING = "returning"
+STATE_ERROR = "error"
 STATE_UNKNOWN = "unknown"
 
 
@@ -110,13 +111,15 @@ class RobotStatus:
 
     @property
     def state(self) -> str:
-        if self.work_mode in (WORK_MODE_CLEANING, WORK_MODE_RESUMING):
+        if self.work_mode in WORK_MODES_CLEANING:
             return STATE_CLEANING
-        if self.work_mode == WORK_MODE_PAUSED:
+        if self.work_mode in WORK_MODES_PAUSED:
             return STATE_PAUSED
-        if self.work_mode == WORK_MODE_RETURNING:
+        if self.work_mode in WORK_MODES_RETURNING:
             return STATE_RETURNING
-        if self.work_mode == WORK_MODE_IDLE:
+        if self.work_mode in WORK_MODES_ERROR:
+            return STATE_ERROR
+        if self.work_mode in WORK_MODES_IDLE:
             return STATE_DOCKED if self.charging else STATE_IDLE
         return STATE_UNKNOWN
 

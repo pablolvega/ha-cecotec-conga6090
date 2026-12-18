@@ -220,6 +220,12 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
             except CongaAuthError as err2:
                 raise ConfigEntryAuthFailed(str(err2)) from err2
             except CongaError as err2:
+                if self.client.kicked and data.status is not None:
+                    # Otra sesión (la app) tiene la cuenta. Se mantiene el último estado para que
+                    # las entidades sigan disponibles: HA no manda órdenes a una entidad no
+                    # disponible, y una orden es justo lo que recupera la sesión.
+                    _LOGGER.debug("Sin sesión (otra sesión con la misma cuenta); se mantiene el último estado")
+                    return replace(data, status_from_server=True)
                 raise UpdateFailed(f"Sin conexión con la nube de Cecotec: {err2}") from err2
             device = next((d for d in devices if d.robot_id == self.robot_id), device)
             status = device.last_status if device else data.status

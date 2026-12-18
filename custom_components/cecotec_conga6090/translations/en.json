@@ -57,6 +57,7 @@
           "cleaning": "Cleaning",
           "paused": "Paused",
           "returning": "Returning to dock",
+          "error": "Error",
           "unknown": "Unknown"
         }
       },
