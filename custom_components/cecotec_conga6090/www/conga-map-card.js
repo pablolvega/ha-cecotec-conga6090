@@ -285,12 +285,6 @@ class CongaMapCard extends HTMLElement {
     this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
   }
 
-  _waterEntity() {
-    const dev = this._hass.entities?.[this._config.entity]?.device_id;
-    const ent = Object.values(this._hass.entities || {}).find(
-      (e) => e.device_id === dev && e.platform === DOMAIN && e.entity_id.startsWith("select.") && e.translation_key === "water_level");
-    return ent?.entity_id;
-  }
 
   // ------------------------------------------------------------------ render
 
@@ -501,16 +495,18 @@ class CongaMapCard extends HTMLElement {
   _prefsHtml() {
     const t = this._t, s = this._data.status;
     if (!s || !(this._mode === "rooms" || this._mode === "zone")) return "";
-    const fans = this._data.fan_speeds;
     const water = Object.entries(this._data.water_options);
-    const busy = this._busy ? "disabled" : "";
+    // Potencia y agua viajan con la orden de limpieza (por estancia), así que solo valen para estancias.
+    const roomsMode = this._mode === "rooms";
+    const power = this._power ?? s.wind_power ?? 2;
+    const wl = this._water ?? s.water_level ?? 10;
     return `<div class="prefs">
-      <div class="pref"><span class="plabel">${t.power}</span><div class="seg">
-        ${fans.map((f, i) => `<button class="${s.wind_power === i ? "on" : ""}" data-fan="${f}" ${busy}>${t.fan[f] || f}</button>`).join("")}
+      ${roomsMode ? `<div class="pref"><span class="plabel">${t.power}</span><div class="seg">
+        ${this._data.fan_speeds.slice(0, 4).map((f, i) => `<button class="${power === i ? "on" : ""}" data-fan="${i}">${t.fan[f] || f}</button>`).join("")}
       </div></div>
       <div class="pref"><span class="plabel">${t.water}</span><div class="seg">
-        ${water.map(([k, v]) => `<button class="${s.water_level === v ? "on" : ""}" data-water="${k}" ${busy}>${t.waterOpt[k] || k}</button>`).join("")}
-      </div></div>
+        ${water.map(([k, v]) => `<button class="${wl === v ? "on" : ""}" data-water="${v}">${t.waterOpt[k] || k}</button>`).join("")}
+      </div></div>` : ""}
       <label class="pref check"><input type="checkbox" data-twice ${this._twice ? "checked" : ""}> ${t.twice}</label>
     </div>`;
   }
@@ -639,12 +635,8 @@ class CongaMapCard extends HTMLElement {
     if (ds.tab) { this._tab = ds.tab; if (ds.tab === "history") this._history = null; this._planEdit = null; this._render(); return; }
     if (ds.mode) { this._setMode(ds.mode); return; }
     if (ds.zoom) { this._zoomButton(ds.zoom); return; }
-    if (ds.fan) { await this._call("vacuum", "set_fan_speed", { fan_speed: ds.fan }); return; }
-    if (ds.water) {
-      const ent = this._waterEntity();
-      if (ent) await this._call("select", "select_option", { entity_id: ent, option: ds.water }, false);
-      return;
-    }
+    if (ds.fan !== undefined) { this._power = Number(ds.fan); this._render(); return; }
+    if (ds.water !== undefined) { this._water = Number(ds.water); this._render(); return; }
     if (ds.planEdit) { this._openPlanEditor(this._data.plans.find((p) => String(p.id) === ds.planEdit)); this._render(); return; }
     if (ds.planDel) {
       const p = this._data.plans.find((x) => String(x.id) === ds.planDel);
@@ -669,16 +661,13 @@ class CongaMapCard extends HTMLElement {
         await this._call("vacuum", "send_command", { command: "refresh_map" }); this._scheduleFetch(500); break;
       case "clear":
         this._selected = []; this._split = null; this._renameRoom = null; this._render(); break;
-      case "clean":
-        if (this._selected.length) {
-          const data = { rooms: [...this._selected], twice_clean: this._twice };
-          if (status?.wind_power != null) data.wind_power = status.wind_power;
-          if (status?.water_level != null) data.water_level = status.water_level;
-          if (await this._call(DOMAIN, "clean_rooms", data)) { this._selected = []; this._render(); }
-        } else {
-          await this._call("vacuum", "start");
-        }
+      case "clean": {
+        const rooms = this._selected.length ? [...this._selected] : this._data.map.rooms.filter((r) => r.on_map).map((r) => r.id);
+        const data = { rooms, twice_clean: this._twice,
+                       wind_power: this._power ?? status?.wind_power ?? 2, water_level: this._water ?? status?.water_level ?? 10 };
+        if (await this._call(DOMAIN, "clean_rooms", data)) { this._selected = []; this._render(); }
         break;
+      }
       case "clearzones":
         this._zones = []; this._render(); break;
       case "cleanzones": {

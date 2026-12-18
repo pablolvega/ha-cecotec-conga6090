@@ -63,6 +63,7 @@ ROOM_EDIT_TIMEOUT = 20.0
 ROOM_EDIT_MAP_DELAY = 2.0
 ROOM_EDIT_MAP_TRIES = 5
 MIN_ZONE_SIDE = 0.3  # m
+PREFERENCE_SETTLE = 1.5  # s entre set_preference y releer el estado
 
 # Órdenes del usuario: pueden reconectar aunque se esté esperando tras un kick_out.
 _USER_ACTION: contextvars.ContextVar[bool] = contextvars.ContextVar("conga6090_user_action", default=False)
@@ -315,7 +316,7 @@ class CongaClient:
             self._on_disconnect(reason)
 
     def _on_disconnect(self, reason: str) -> None:
-        _LOGGER.info("Desconectado de la nube de Cecotec (%s)", reason)
+        _LOGGER.info("Desconectado de la nube de Cecotec (%s%s)", reason, ", kick_out" if self._kicked else "")
         self._ws = None
         self._authenticated = False
         self._locked.clear()
@@ -345,8 +346,9 @@ class CongaClient:
             while not self._closing and not self.connected:
                 await asyncio.sleep(max(delay, self._retry_at - time.monotonic()))
                 try:
-                    await self.connect()
-                    _LOGGER.info("Reconectado a la nube de Cecotec")
+                    if not self.connected:  # una orden del usuario puede haber reconectado ya
+                        await self.connect()
+                        _LOGGER.info("Reconectado a la nube de Cecotec")
                     return
                 except CongaAuthError:
                     _LOGGER.error("Reconexión rechazada: credenciales no válidas")
@@ -389,6 +391,8 @@ class CongaClient:
 
     def _handle_push(self, c: dict[str, Any]) -> None:
         control = c.get("control")
+        if _LOGGER.isEnabledFor(logging.DEBUG) and control not in ("lock_device",):
+            _LOGGER.debug("Aviso del robot: %.400s", json.dumps(c, ensure_ascii=False))
         try:
             robot_id = int(c.get("did"))
         except (TypeError, ValueError):
@@ -888,21 +892,22 @@ class CongaClient:
         """Potencia y agua por defecto (``set_preference``, API.md §5.6), como el diálogo de la app."""
         if wind_power is None and water_level is None:
             raise CongaError("indica la potencia o el agua")
-        if wind_power is not None:
-            if wind_power not in const.WIND_POWER_LEVELS:
-                raise CongaError(f"potencia no válida: {wind_power}")
-            await self._preference(robot_id, const.PREF_TYPE_WIND, wind_power)
-        if water_level is not None:
-            if water_level not in const.WATER_LEVEL_VALUES:
-                raise CongaError(f"nivel de agua no válido: {water_level}")
-            await self._preference(robot_id, const.PREF_TYPE_WATER, water_level)
-        with contextlib.suppress(CongaError):
-            await self.get_status(robot_id, force=True)
-
-    async def _preference(self, robot_id: int, pref_type: int, value: int) -> None:
-        data = dict(const.DEVICE_CTRL_BASE)
-        data.update(type=pref_type, value=value)
-        await self.send_to_robot(robot_id, "set_preference", data)
+        if wind_power is not None and wind_power not in const.WIND_POWER_LEVELS:
+            raise CongaError(f"potencia no válida: {wind_power}")
+        if water_level is not None and water_level not in const.WATER_LEVEL_VALUES:
+            raise CongaError(f"nivel de agua no válido: {water_level}")
+        for pref_type, value in ((const.PREF_TYPE_WIND, wind_power), (const.PREF_TYPE_WATER, water_level)):
+            if value is not None:
+                data = dict(const.DEVICE_CTRL_BASE)
+                data.update(type=pref_type, value=value)
+                # El robot no contesta con un push «set_preference»: se comprueba en el estado.
+                await self.send_to_robot(robot_id, "set_preference", data, wait=False)
+        await asyncio.sleep(PREFERENCE_SETTLE)
+        status = await self.get_status(robot_id, force=True)
+        if (wind_power is not None and status.wind_power != wind_power) or (
+                water_level is not None and status.water_level != water_level):
+            raise CongaError(f"el robot no aplicó el cambio (potencia {status.wind_power}, "
+                             f"agua {status.water_level})")
 
     @user_action
     async def pause(self, robot_id: int) -> None:
