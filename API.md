@@ -446,6 +446,11 @@ Con el WebSocket abierto, Home Assistant recibe el mapa sin hacer peticiones.
 ningún mapa. Visto con el robot: el último llegó al pasar a 30 y no volvió a llegar ninguno en
 1,5 min; un `get_map` a mano devolvió uno y después tampoco llegaron más. La integración pide
 el mapa si el robot está limpiando, en pausa o volviendo y lleva 12 s sin llegar uno.
+Pero esos mapas de la zona llegan **sin posición** (`currentPose` a 0,0) **ni recorrido**
+(`historyPose` vacío), también con `mask: 2` (el que usa la pantalla de zonas de la app), y casi
+no llegan tramas de posición (tipo 0). Limpiando una estancia, en cambio, llega un mapa cada
+10 s con posición y recorrido, y 7–11 posiciones sueltas entre mapa y mapa. Falta ver de dónde
+saca la app la posición durante una zona.
 
 ### 6.2 Formato de la trama binaria (big-endian)
 
