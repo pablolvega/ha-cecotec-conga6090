@@ -644,9 +644,9 @@ Captura completa (18-12-2026, desde el botón de limpiar, robot en la base con `
   para espiral).
 
 Pendiente: averiguar por qué desde 0 el robot pasa a 30 y vuelve a 0 al salir de la base.
-Esas pruebas se hicieron con **otra sesión de la misma cuenta conectada** (ver §8.3): echa a
-HA unos 50 s después de cada reconexión, también con la app del móvil de pruebas cerrada.
-Hay que repetirlas sin esa sesión.
+Las expulsiones de esas pruebas no eran otra sesión, sino la falta de latido (§3.3). Repetida
+con la 0.2.7, sin expulsiones: `set_area` y `set_mode` 6/1 contestan `result: 0` y el robot
+sigue en 0 en la base, sin pasar por 30. Desde 0 no arranca ni con la app.
 
 - La zona **se queda guardada** en el mapa (`areasInfo`, tipo 200/201). Mientras esté,
   `setPlanData6090` (cambiar nombres) fallaba porque la librería se negaba a reescribir un mapa
