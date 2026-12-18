@@ -22,6 +22,7 @@ from .exceptions import (
     CongaRobotError,
     CongaTimeoutError,
 )
+from .faults import PROBLEM_KEYS, STATUS_KEYS, Fault, describe_fault
 from .mapdata import MapView, Pose, RobotMap, Room, card_attributes, parse_frame
 from .models import (
     NORMAL_FAULT_CODES,
@@ -36,6 +37,10 @@ from .models import (
 __version__ = "0.1.5"
 
 __all__ = [
+    "Fault",
+    "PROBLEM_KEYS",
+    "STATUS_KEYS",
+    "describe_fault",
     "CleaningPlan",
     "CleaningRecord",
     "NORMAL_FAULT_CODES",

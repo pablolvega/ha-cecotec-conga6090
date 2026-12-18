@@ -19,7 +19,7 @@ from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .conga6090 import NORMAL_FAULT_CODES, RobotMap
+from .conga6090 import RobotMap
 from .conga6090.mapdata import cell_room
 from .const import DOMAIN, FAN_SPEEDS, WATER_OPTIONS
 from .coordinator import CongaCoordinator
@@ -86,7 +86,8 @@ def card_payload(c: CongaCoordinator, switches: dict[int, str]) -> dict[str, Any
     if status is not None:
         out["status"] = {
             "state": status.state, "battery": status.battery, "charging": status.charging,
-            "fault_code": status.fault_code, "problem": status.fault_code not in NORMAL_FAULT_CODES,
+            "fault_code": status.fault_code, "problem": status.fault.is_problem,
+            "fault": status.fault.key, "fault_kind": status.fault.kind,
             "clean_time_min": status.clean_time_min, "clean_area_m2": status.clean_area_m2,
             "cleaning_room_id": status.cleaning_room_id, "wind_power": status.wind_power,
             "water_level": status.water_level, "from_cloud_cache": data.status_from_server,

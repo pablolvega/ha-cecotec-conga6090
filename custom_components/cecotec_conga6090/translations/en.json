@@ -61,6 +61,62 @@
           "unknown": "Unknown"
         }
       },
+      "error": {
+        "name": "Error",
+        "state": {
+          "none": "No errors",
+          "internal_error": "Internal fault: contact support",
+          "lidar_blocked": "Laser blocked or not responding",
+          "wheels_lifted": "Wheels lifted: put the robot on the floor",
+          "battery_too_low_to_start": "Battery too low to start",
+          "dust_bin_missing": "Dust bin or filter missing",
+          "magnetic_interference": "Strong magnetic field: move the robot",
+          "undock_failed": "Could not leave the base: clear the area",
+          "wall_sensor_blocked": "Side sensor dirty or covered",
+          "relocalization_failed": "Cannot find its position on the map",
+          "robot_tilted": "Robot tilted: put it on flat floor",
+          "cliff_sensor_blocked": "Cliff sensors dirty or covered",
+          "bumper_stuck": "Bumper stuck",
+          "dock_not_reached": "Could not return to the base",
+          "place_on_dock": "Put the robot on the base",
+          "robot_trapped": "Trapped: cannot find a way out",
+          "dock_problem": "Charging base problem: clear the area",
+          "battery_temperature": "Battery temperature out of range",
+          "updating": "System updating",
+          "charge_required": "Low battery: wait for it to charge",
+          "main_brush_stuck": "Main brush stuck",
+          "side_brush_stuck": "Side brush stuck",
+          "water_tank_missing": "Water tank missing",
+          "mop_missing": "Mop missing",
+          "filter_check": "Check that the filter is clean and dry",
+          "power_switch_off": "Power switch off",
+          "water_tank_empty": "Water tank empty",
+          "mop_dirty": "Mop dirty",
+          "dust_bin_full": "Dust bin full",
+          "left_brush_stuck": "Left side brush stuck",
+          "right_brush_stuck": "Right side brush stuck",
+          "battery_too_low_for_schedule": "Battery too low for the schedule",
+          "unknown_fault": "Unknown fault (see the code)"
+        }
+      },
+      "message": {
+        "name": "Message",
+        "state": {
+          "none": "None",
+          "battery_temperature_ok": "Battery temperature normal",
+          "returning_unfinished": "Returning to charge before finishing",
+          "charging_unfinished": "Charging before finishing",
+          "returning_finished": "Cleaning finished: returning to the base",
+          "charging": "Charging",
+          "returning": "Returning to the base",
+          "charged": "Fully charged",
+          "charging_to_resume": "Charging to resume cleaning",
+          "scheduled_cleaning": "Scheduled cleaning running",
+          "relocalizing": "Finding its position on the map",
+          "repeat_cleaning": "Repeating the cleaning",
+          "self_check": "Checking its surroundings"
+        }
+      },
       "clean_time": {
         "name": "Cleaning time"
       },

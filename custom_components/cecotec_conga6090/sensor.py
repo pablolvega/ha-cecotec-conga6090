@@ -17,12 +17,25 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .conga6090 import RobotStatus
+from .conga6090 import PROBLEM_KEYS, STATUS_KEYS, RobotStatus
 from .coordinator import CongaConfigEntry, CongaCoordinator
 from .entity import CongaEntity
 from .plans import describe, next_run
 
 STATES = ["docked", "idle", "cleaning", "paused", "returning", "error", "unknown"]
+NO_FAULT = "none"
+
+
+def _error(s: RobotStatus) -> str:
+    """Clave del problema (cepillo atascado, depósito lleno...) o ``none``."""
+    fault = s.fault
+    return fault.key if fault.is_problem and fault.key else NO_FAULT
+
+
+def _message(s: RobotStatus) -> str:
+    """Clave del mensaje de estado (cargando, volviendo a la base...) o ``none``."""
+    fault = s.fault
+    return fault.key if fault.kind == "status" and fault.key else NO_FAULT
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +57,20 @@ SENSORS: tuple[CongaSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=STATES,
         value=lambda s: s.state,
+    ),
+    CongaSensorDescription(
+        key="error",
+        translation_key="error",
+        device_class=SensorDeviceClass.ENUM,
+        options=[NO_FAULT, *PROBLEM_KEYS],
+        value=_error,
+    ),
+    CongaSensorDescription(
+        key="message",
+        translation_key="message",
+        device_class=SensorDeviceClass.ENUM,
+        options=[NO_FAULT, *STATUS_KEYS],
+        value=_message,
     ),
     CongaSensorDescription(
         key="clean_time",

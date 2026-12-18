@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from collections.abc import Iterable
 from typing import Any
 
+from .faults import FAULTS, KIND_STATUS, Fault, describe_fault
 from .const import (
     WORK_MODES_CLEANING,
     WORK_MODES_ERROR,
@@ -86,6 +87,7 @@ class RobotStatus:
     map_id: int | None
     wind_power: int | None = None  # cleanPerference: potencia por defecto (set_preference tipo 1)
     water_level: int | None = None  # waterlevel: agua por defecto (set_preference tipo 2)
+    fault_type: int | None = None  # type: grupo del faultCode (0 error, 1 incidencia, 2 aviso, 3 estado)
     raw: dict[str, Any] = field(repr=False, default_factory=dict)
 
     @classmethod
@@ -106,8 +108,14 @@ class RobotStatus:
             map_id=map_id or None,
             wind_power=_int(d["cleanPerference"]) if "cleanPerference" in d else None,
             water_level=_int(d["waterlevel"]) if "waterlevel" in d else None,
+            fault_type=_int(d["type"]) if "type" in d else None,
             raw=d,
         )
+
+    @property
+    def fault(self) -> Fault:
+        """Qué significa ``faultCode`` (grupo y clave, ver ``faults.py``)."""
+        return describe_fault(self.fault_code, self.fault_type)
 
     @property
     def state(self) -> str:
@@ -162,8 +170,9 @@ def weekday_mask(days: Iterable[int]) -> int:
         mask |= 1 << ((d + WEEKDAY_BIT_OF_MONDAY) % 7)
     return mask
 
-# faultCode que no son fallos: limpiando, reanudando, yendo a la base, en la base, empezando.
-NORMAL_FAULT_CODES = frozenset({0, 2102, 2104, 2105, 2110})
+# faultCode que no son fallos: los mensajes de estado (21xx) y 0. Se mantiene por compatibilidad;
+# mejor ``RobotStatus.fault.is_problem``.
+NORMAL_FAULT_CODES = frozenset({0, *(code for code, (kind, _) in FAULTS.items() if kind == KIND_STATUS)})
 
 
 @dataclass(frozen=True)

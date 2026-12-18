@@ -61,6 +61,62 @@
           "unknown": "Desconocido"
         }
       },
+      "error": {
+        "name": "Error",
+        "state": {
+          "none": "Sin errores",
+          "internal_error": "Fallo interno: contacta con el servicio técnico",
+          "lidar_blocked": "Láser bloqueado o sin respuesta",
+          "wheels_lifted": "Ruedas en el aire: pon el robot en el suelo",
+          "battery_too_low_to_start": "Batería demasiado baja para empezar",
+          "dust_bin_missing": "Falta el depósito de suciedad o el filtro",
+          "magnetic_interference": "Campo magnético fuerte: cambia el robot de sitio",
+          "undock_failed": "No pudo salir de la base: despeja la zona",
+          "wall_sensor_blocked": "Sensor lateral sucio o tapado",
+          "relocalization_failed": "No encuentra su posición en el mapa",
+          "robot_tilted": "Robot inclinado: ponlo en suelo plano",
+          "cliff_sensor_blocked": "Sensores anticaída sucios o tapados",
+          "bumper_stuck": "Parachoques atascado",
+          "dock_not_reached": "No pudo volver a la base",
+          "place_on_dock": "Pon el robot en la base",
+          "robot_trapped": "Atrapado: no encuentra salida",
+          "dock_problem": "Problema con la base de carga: despeja la zona",
+          "battery_temperature": "Temperatura de la batería fuera de rango",
+          "updating": "Actualizando el sistema",
+          "charge_required": "Batería baja: espera a que cargue",
+          "main_brush_stuck": "Cepillo central bloqueado",
+          "side_brush_stuck": "Cepillo lateral bloqueado",
+          "water_tank_missing": "Falta el depósito de agua",
+          "mop_missing": "Falta la mopa",
+          "filter_check": "Revisa que el filtro esté limpio y seco",
+          "power_switch_off": "Interruptor de encendido apagado",
+          "water_tank_empty": "Depósito de agua vacío",
+          "mop_dirty": "Mopa sucia",
+          "dust_bin_full": "Depósito de suciedad lleno",
+          "left_brush_stuck": "Cepillo lateral izquierdo bloqueado",
+          "right_brush_stuck": "Cepillo lateral derecho bloqueado",
+          "battery_too_low_for_schedule": "Batería demasiado baja para la programación",
+          "unknown_fault": "Fallo desconocido (mira el código)"
+        }
+      },
+      "message": {
+        "name": "Mensaje",
+        "state": {
+          "none": "Ninguno",
+          "battery_temperature_ok": "Temperatura de la batería normal",
+          "returning_unfinished": "Vuelve a cargar sin terminar",
+          "charging_unfinished": "Cargando sin terminar la limpieza",
+          "returning_finished": "Limpieza terminada: vuelve a la base",
+          "charging": "Cargando",
+          "returning": "Volviendo a la base",
+          "charged": "Carga completa",
+          "charging_to_resume": "Cargando para seguir limpiando",
+          "scheduled_cleaning": "Limpieza programada en curso",
+          "relocalizing": "Buscando su posición en el mapa",
+          "repeat_cleaning": "Repitiendo la limpieza",
+          "self_check": "Reconociendo el entorno"
+        }
+      },
       "clean_time": {
         "name": "Tiempo de limpieza"
       },

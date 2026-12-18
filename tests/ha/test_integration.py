@@ -128,6 +128,18 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
         await asyncio.sleep(0.02)
     assert hass.states.get(problem).state == "on"
     assert hass.states.get(problem).attributes["codigo"] == 500
+    assert hass.states.get(_entity(hass, "sensor", "error")).state == "lidar_blocked"
+
+    # Cargando (2103) es un mensaje de estado, no un problema
+    await cloud.push_status(faultCode=2103, type=3)
+    for _ in range(50):
+        await hass.async_block_till_done()
+        if hass.states.get(problem).state == "off":
+            break
+        await asyncio.sleep(0.02)
+    assert hass.states.get(problem).state == "off"
+    assert hass.states.get(_entity(hass, "sensor", "error")).state == "none"
+    assert hass.states.get(_entity(hass, "sensor", "message")).state == "charging"
 
     # Mapa en PNG
     from homeassistant.components.image import async_get_image

@@ -114,7 +114,9 @@ y reinicia.
 | `sensor.<robot>_planes` | Programaciones activas guardadas en el robot; la lista completa (días, hora, estancias, potencia, agua) va en el atributo `planes` |
 | `sensor.<robot>_proximo_plan` | Cuándo empieza la próxima limpieza programada |
 | `calendar.<robot>_planes` | Las programaciones en el calendario de HA |
-| `binary_sensor.<robot>_problema` | Encendido si el robot informa de un código que no es de funcionamiento normal (atributo `codigo`) |
+| `binary_sensor.<robot>_problema` | Encendido si el robot avisa de un fallo (cepillo atascado, depósito lleno…); los mensajes como «cargando» no cuentan. Atributos `codigo`, `tipo`, `error` |
+| `sensor.<robot>_error` | Qué le pasa, en texto («Cepillo central bloqueado», «Depósito de agua vacío»…) o «Sin errores» (API.md §4.4) |
+| `sensor.<robot>_mensaje` | Mensaje de estado del robot: «Cargando», «Limpieza terminada: vuelve a la base»… |
 | `switch.<robot>_plan_<nombre>` | Uno por programación: activarla o desactivarla (aparecen y desaparecen solos) |
 | `text.<robot>_nombre_de_<estancia>` | Uno por estancia: escribir un nombre nuevo lo cambia en el robot (y en la app) |
 | `select.<robot>_nivel_de_agua` | Agua por defecto (sin agua, baja, media, alta). La potencia es la `fan_speed` del aspirador |

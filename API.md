@@ -259,9 +259,41 @@ bordes 25–29; zona 30–33 y 35; fregado 36–40; explorando 45–49; alfombra
 y 13; navegación 7, 9, 12 y 14; 11 = avería en limpieza normal. La librería los agrupa en
 `cleaning`, `paused`, `returning`, `error` e `idle`/`docked`; sin verificar más allá de 30 y 35.
 
-**`faultCode`** visto: 2105 = en la base y en reposo, 2110 = empezando a limpiar,
-2104 = yendo a la base, 2102 = reanudando, 0 = limpiando normal. Los códigos de error de
-verdad (atasco, cepillo, etc.) no se han visto todavía.
+**`faultCode`**: ver §4.4. Visto con el robot: 0 limpiando, 2110 empezando, 2104 volviendo a la
+base por orden, 2102 limpieza terminada y volviendo, 2103 cargando, 2105 carga completa.
+
+#### 4.4 Códigos `faultCode` ✅ (tabla de la app; errores de verdad sin ver todavía)
+
+El campo `type` del estado dice el grupo del código; la app elige con él cómo enseñarlo
+(`HomeFragmentNew.handleWarn`). Los códigos salen de las constantes `ErrorDevice` de la app;
+las descripciones son nuestras, porque algunos textos de la app no casan con su constante
+(507 dice «distancia demasiado larga», 514 «colóquelo en la base», 520 habla de obstáculos).
+
+| `type` | Grupo | Códigos |
+|---|---|---|
+| 0 | fallo interno | 100–200: la app solo pide llamar al servicio técnico |
+| 1 | incidencia | 5xx (abajo) |
+| 2 | aviso | 2000 depósito lleno, 2001/2002 cepillo lateral izquierdo/derecho, 2003 batería baja para la programación |
+| 3 | mensaje de estado | 21xx (abajo), no es un problema |
+
+Incidencias (5xx): 500 láser bloqueado, 501 ruedas en el aire, 502 batería baja para empezar,
+503 sin depósito o filtro, 504 campo magnético, 505 no puede salir de la base, 506 sensor
+lateral, 507 no se ubica en el mapa, 508 inclinado, 509 sensores anticaída, 510 parachoques,
+511 no llega a la base, 512 ponerlo en la base, 513/514 atrapado, 515 problema con la base,
+516/530 temperatura de batería (531 = vuelve a ser normal), 517 actualizando, 518 esperar a
+que cargue, 519 cepillo central, 520 cepillo lateral, 521 sin depósito de agua, 522 sin mopa,
+523 revisar filtro, 524 interruptor apagado, 525 sin agua, 526 mopa sucia, 527 depósito lleno.
+
+Mensajes (21xx): 2100 vuelve a cargar sin terminar, 2101 cargando sin terminar, 2102
+terminada y volviendo, 2103 cargando, 2104 volviendo, 2105 carga completa, 2106 cargando para
+seguir, 2107 limpieza programada, 2108 ubicándose, 2109 repitiendo, 2110 reconociendo el entorno.
+
+En internet no hay tabla de estos códigos para robots 3irobotix: los mismos números en otras
+marcas (Neato, Vorwerk, iRobot) significan otra cosa.
+
+La librería lo expone en `RobotStatus.fault` (`conga6090/faults.py`). Para un código que no
+está en la tabla manda el rango del número y, si no encaja en ninguno, el `type`; uno
+desconocido se trata como incidencia, para avisar antes que callar.
 
 > Mientras la app está abierta, el servidor envía un push `status` **cada ~5,1 s**
 > (24 en 2 minutos). Parece ligado a `lock_device` (§5.1): con mantener el WebSocket abierto

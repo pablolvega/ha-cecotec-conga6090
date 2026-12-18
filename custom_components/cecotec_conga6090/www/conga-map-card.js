@@ -335,6 +335,16 @@ class CongaMapCard extends HTMLElement {
     }
   }
 
+  // Texto del error en el idioma de HA, del sensor «Error» del mismo dispositivo; si no, el código.
+  _faultText(s) {
+    const dev = this._hass.entities?.[this._config.entity]?.device_id;
+    const ent = dev && Object.values(this._hass.entities).find(
+      (e) => e.device_id === dev && e.platform === DOMAIN && e.translation_key === "error");
+    const st = ent && this._hass.states[ent.entity_id];
+    if (st && st.state !== "none" && this._hass.formatEntityState) return this._hass.formatEntityState(st);
+    return String(s.fault_code);
+  }
+
   _headerHtml() {
     const t = this._t, s = this._data.status;
     const name = this._hass.states[this._config.entity]?.attributes?.friendly_name || this._config.entity;
@@ -351,7 +361,7 @@ class CongaMapCard extends HTMLElement {
           <span title="${t.battery}"><ha-icon icon="${icon}"></ha-icon>${s.battery}%</span>
           <span title="${t.area}"><ha-icon icon="mdi:texture-box"></ha-icon>${s.clean_area_m2} m²</span>
           <span title="${t.time}"><ha-icon icon="mdi:timer-outline"></ha-icon>${s.clean_time_min} ${t.min}</span>
-          ${s.problem ? `<span class="warn" title="${t.fault}"><ha-icon icon="mdi:alert"></ha-icon>${s.fault_code}</span>` : ""}
+          ${s.problem ? `<span class="warn" title="${t.fault} (${s.fault_code})"><ha-icon icon="mdi:alert"></ha-icon>${esc(this._faultText(s))}</span>` : ""}
         </div>
         <div class="controls">
           ${active ? `<button class="ctl" data-act="pause" ${this._busy ? "disabled" : ""}><ha-icon icon="mdi:pause"></ha-icon>${t.pause}</button>`

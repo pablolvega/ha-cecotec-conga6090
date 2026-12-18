@@ -52,3 +52,51 @@ def test_device_real_format() -> None:
                           "stats": json.dumps({"clientType": "PHONE", "data": STATUS})})
     assert d.firmware == "S3.5.32"
     assert d.last_status is not None and d.last_status.battery == 100
+
+
+@pytest.mark.parametrize(
+    ("code", "fault_type", "kind", "key", "problem"),
+    [(0, 0, "none", None, False),
+     (2105, 3, "status", "charged", False),
+     (2103, 3, "status", "charging", False),  # cargando: no es un problema
+     (2102, 3, "status", "returning_finished", False),
+     (519, 1, "fault", "main_brush_stuck", True),
+     (527, 1, "fault", "dust_bin_full", True),
+     (2000, 2, "warning", "dust_bin_full", True),
+     (2003, 2, "warning", "battery_too_low_for_schedule", True),
+     (150, 0, "error", "internal_error", True),  # 100–200: fallo interno
+     (599, 1, "fault", "unknown_fault", True),  # sin tabla: se avisa igualmente
+     (2199, 3, "status", None, False),
+     (9999, None, "fault", "unknown_fault", True),
+     (150, 3, "error", "internal_error", True),  # type viejo: manda el rango
+     (9998, 3, "status", None, False)],
+)
+def test_fault_codes(code: int, fault_type: int | None, kind: str, key: str | None, problem: bool) -> None:
+    push = {**STATUS, "faultCode": code}
+    if fault_type is None:
+        push.pop("type")
+    else:
+        push["type"] = fault_type
+    fault = RobotStatus.from_push(push).fault
+    assert (fault.code, fault.kind, fault.key, fault.is_problem) == (code, kind, key, problem)
+
+
+def test_fault_keys_are_unique_and_known() -> None:
+    from conga6090 import NORMAL_FAULT_CODES, PROBLEM_KEYS, STATUS_KEYS
+
+    assert len(PROBLEM_KEYS) == len(set(PROBLEM_KEYS)) and "internal_error" in PROBLEM_KEYS
+    assert "charging" in STATUS_KEYS and not set(PROBLEM_KEYS) & {"charging", "charged"}
+    assert {0, 2103, 2105, 2110} <= NORMAL_FAULT_CODES and 519 not in NORMAL_FAULT_CODES
+
+
+def test_fault_keys_have_translations() -> None:
+    import json
+    from pathlib import Path
+
+    from conga6090 import PROBLEM_KEYS, STATUS_KEYS
+
+    base = Path(__file__).parent.parent / "custom_components" / "cecotec_conga6090"
+    for name in ("strings.json", "translations/en.json", "translations/es.json"):
+        sensors = json.loads((base / name).read_text(encoding="utf-8"))["entity"]["sensor"]
+        assert set(sensors["error"]["state"]) == {"none", *PROBLEM_KEYS}, name
+        assert set(sensors["message"]["state"]) == {"none", *STATUS_KEYS}, name

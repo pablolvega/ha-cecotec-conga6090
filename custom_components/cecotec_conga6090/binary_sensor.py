@@ -8,7 +8,6 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .conga6090 import NORMAL_FAULT_CODES
 from .coordinator import CongaConfigEntry, CongaCoordinator
 from .entity import CongaEntity
 
@@ -19,7 +18,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
 
 
 class CongaProblem(CongaEntity, BinarySensorEntity):
-    """Encendido si ``faultCode`` no es uno de los códigos normales (API.md §4.3)."""
+    """Encendido si ``faultCode`` es un fallo o un aviso, no un mensaje de estado (API.md §4.4)."""
 
     _attr_translation_key = "problem"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -34,12 +33,15 @@ class CongaProblem(CongaEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         status = self.coordinator.data.status
-        return None if status is None else status.fault_code not in NORMAL_FAULT_CODES
+        return None if status is None else status.fault.is_problem
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         status = self.coordinator.data.status
-        return {"codigo": status.fault_code if status else None}
+        if status is None:
+            return {"codigo": None, "tipo": None, "error": None}
+        fault = status.fault
+        return {"codigo": status.fault_code, "tipo": fault.kind, "error": fault.key if fault.is_problem else None}
 
 
 class CongaCloud(CongaEntity, BinarySensorEntity):

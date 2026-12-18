@@ -162,6 +162,7 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
         if data.status:
             attrs["cleaning_room_id"] = data.status.cleaning_room_id
             attrs["fault_code"] = data.status.fault_code
+            attrs["fault"] = data.status.fault.key
         attrs["status_from_cloud_cache"] = data.status_from_server
         return attrs
 
