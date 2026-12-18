@@ -227,6 +227,30 @@ def test_user_action_reconnects_during_kick_backoff(monkeypatch: pytest.MonkeyPa
     run(body)
 
 
+def test_second_kick_keeps_its_own_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Expulsión, orden del usuario, otra expulsión: no se reconecta al acabar la primera espera."""
+    monkeypatch.setattr(const, "RECONNECT_MIN_DELAY", 0.05)
+    monkeypatch.setattr(const, "RECONNECT_AFTER_KICK", 0.4)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url, auto_reconnect=True)
+        await c.connect()
+        await cloud.kick_out()
+        await asyncio.sleep(0.2)
+        await c.return_to_base(ROBOT_ID)  # reconecta con la primera espera aún en marcha
+        await cloud.kick_out()
+        await asyncio.sleep(0.5)  # acaba la primera espera (0,4 s), no la segunda (0,8 s)
+        assert not c.connected and cloud.connections == 2
+        for _ in range(100):
+            if c.connected:
+                break
+            await asyncio.sleep(0.02)
+        assert c.connected and cloud.connections == 3
+        await c.close()
+
+    run(body)
+
+
 def test_parse_bind_list_formats() -> None:
     from conga6090.client import _parse_id_list
 
@@ -285,11 +309,13 @@ def test_clean_zones_payload() -> None:
     controls = [cmd["control"] for cmd in cloud.commands]
     assert "setRoomCleanPlan" not in controls
     area = next(cmd for cmd in cloud.commands if cmd["control"] == "set_area")
+    zone_id = area["virwallList"][0].pop("ID")
+    assert 0 < zone_id < 1 << 24  # aleatorio, como la app
     assert area == {"control": "set_area", "map_head_id": 99, "clean_plan_id": 0, "VirwallCount": 1,
                     "virwallList": [{
-                        "Count": 4, "ID": 1, "Type": 201,
-                        "PointList": [{"PointX": "-0.5", "PointY": "-0.2"}, {"PointX": "0.5", "PointY": "-0.2"},
-                                      {"PointX": "0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "0.4"}]}]}
+                        "Count": 4, "Type": 201,
+                        "PointList": [{"PointX": "-0.5", "PointY": "0.4"}, {"PointX": "-0.5", "PointY": "-0.2"},
+                                      {"PointX": "0.5", "PointY": "-0.2"}, {"PointX": "0.5", "PointY": "0.4"}]}]}
     mode = cloud.commands[controls.index("set_area") + 1]
     assert (mode["control"], mode["type"], mode["value"]) == ("set_mode", 6, 1)
 

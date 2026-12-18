@@ -23,6 +23,7 @@ import contextvars
 import functools
 import json
 import logging
+import random
 import time
 from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any
@@ -346,6 +347,11 @@ class CongaClient:
         try:
             while not self._closing and not self.connected:
                 await asyncio.sleep(max(delay, self._retry_at - time.monotonic()))
+                if self._retry_at > time.monotonic():
+                    # Otra expulsión mientras se esperaba (tras reconectar con una orden): manda
+                    # la espera nueva. Sin esto se reconectaba al momento y se peleaba con la app.
+                    delay = const.RECONNECT_MIN_DELAY
+                    continue
                 try:
                     if not self.connected:  # una orden del usuario puede haber reconectado ya
                         await self.connect()
@@ -837,7 +843,7 @@ class CongaClient:
         (API.md §7.6).
         """
         areas = []
-        for i, zone in enumerate(zones, start=1):
+        for zone in zones:
             vals = [float(v) for v in zone]
             if len(vals) != 4:
                 raise CongaError(f"zona no válida: {vals}; hace falta [x1, y1, x2, y2]")
@@ -845,7 +851,7 @@ class CongaClient:
             y1, y2 = sorted((vals[1], vals[3]))
             if x2 - x1 < MIN_ZONE_SIDE or y2 - y1 < MIN_ZONE_SIDE:
                 raise CongaError(f"zona demasiado pequeña: lados de al menos {MIN_ZONE_SIDE} m")
-            areas.append(build_zone_area(i, (x1, y1, x2, y2), twice_clean=twice_clean))
+            areas.append(build_zone_area(zone_id(), (x1, y1, x2, y2), twice_clean=twice_clean))
         if not areas:
             raise CongaError("no hay zonas que limpiar")
         robot_map = self.maps.get(robot_id) or await self.get_map(robot_id)
@@ -1006,10 +1012,17 @@ def build_zone_area(area_id: int, zone: tuple[float, float, float, float], *,
                     twice_clean: bool = False) -> dict[str, Any]:
     """Zona de ``set_area`` como la arma la app (``WallAndAreaListBean``): esquinas en metros, en texto."""
     x1, y1, x2, y2 = zone
-    corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+    # Mismo orden que la app: arriba-izquierda, abajo-izquierda, abajo-derecha, arriba-derecha.
+    corners = [(x1, y2), (x1, y1), (x2, y1), (x2, y2)]
     return {"Count": len(corners), "ID": area_id,
             "PointList": [{"PointX": str(round(x, 3)), "PointY": str(round(y, 3))} for x, y in corners],
             "Type": const.AREA_TYPE_CLEAN_TWICE if twice_clean else const.AREA_TYPE_CLEAN}
+
+
+def zone_id() -> int:
+    """Id de zona como ``MapUtils.getRandomId`` de la app: aleatorio de 8 bits << 16 | hora en ms (16 bits)."""
+    raw = (random.randrange(256) << 16) | (int(time.time() * 1000) & 0xFFFF)
+    return raw or 1
 
 
 def _map_head_id(robot_map: RobotMap) -> int:
