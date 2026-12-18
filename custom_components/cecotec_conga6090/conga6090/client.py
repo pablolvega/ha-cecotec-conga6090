@@ -80,9 +80,18 @@ def user_action(func: Callable[..., Any]) -> Callable[..., Any]:
     """
     @functools.wraps(func)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if _USER_ACTION.get():  # orden dentro de otra orden: reintenta solo la de fuera
+            return await func(*args, **kwargs)
         token = _USER_ACTION.set(True)
         try:
-            return await func(*args, **kwargs)
+            try:
+                return await func(*args, **kwargs)
+            except CongaConnectionError as err:
+                # La sesión cayó (expulsión, corte) justo al mandar la orden: se reintenta una vez
+                # con una conexión nueva. connect() espera a que la vieja acabe de cerrarse.
+                _LOGGER.debug("La orden %s falló por la conexión (%s); se reintenta una vez",
+                              func.__name__, err)
+                return await func(*args, **kwargs)
         finally:
             _USER_ACTION.reset(token)
     return wrapper
@@ -140,6 +149,7 @@ class CongaClient:
         self._closing = False
         self._authenticated = False
         self._kicked = False
+        self._dying = False  # llegó un kick_out y el WebSocket aún no se ha cerrado
         self._kick_streak = 0  # expulsiones seguidas sin una sesión estable entre medias
         self._connected_at = 0.0
         self._retry_at = 0.0  # time.monotonic() antes del cual no se reconecta
@@ -173,7 +183,7 @@ class CongaClient:
 
     @property
     def connected(self) -> bool:
-        return self._ws is not None and not self._ws.closed and self._authenticated
+        return self._ws is not None and not self._ws.closed and self._authenticated and not self._dying
 
     @property
     def kicked(self) -> bool:
@@ -227,6 +237,7 @@ class CongaClient:
             if self.connected:
                 return
             self._closing = False
+            await self._drop_stale_ws()
             await self._open()
             try:
                 await self._authenticate()
@@ -238,6 +249,20 @@ class CongaClient:
             self._connected_at = time.monotonic()
             self._heartbeat = asyncio.create_task(self._heartbeat_loop(self._ws), name="conga6090-heartbeat")
             self._emit(EVENT_CONNECTED, None)
+
+    async def _drop_stale_ws(self) -> None:
+        """Si queda un WebSocket sin sesión válida (tras un kick_out), espera a que se cierre.
+
+        Abrir otra sesión con la vieja aún viva hace que el servidor eche a una de las dos.
+        """
+        if self._ws is None:
+            return
+        for _ in range(30):  # hasta 3 s: el servidor cierra justo después del kick_out
+            if self._ws is None:
+                return
+            await asyncio.sleep(0.1)
+        _LOGGER.debug("El WebSocket expulsado no se cierra solo; se cierra desde aquí")
+        await self._close_ws()
 
     async def close(self) -> None:
         self._closing = True
@@ -262,6 +287,7 @@ class CongaClient:
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
             raise CongaConnectionError(f"no se pudo conectar a {self._ws_url}: {err}") from err
         self._authenticated = False
+        self._dying = False
         self._locked.clear()
         self._reader = asyncio.create_task(self._read_loop(self._ws), name="conga6090-reader")
 
@@ -288,6 +314,7 @@ class CongaClient:
         self._ws = None
         self._stop_heartbeat()
         self._authenticated = False
+        self._dying = False
         if ws is not None and not ws.closed:
             with contextlib.suppress(Exception):
                 await ws.close()
@@ -300,6 +327,8 @@ class CongaClient:
     async def _ensure_connected(self) -> None:
         if self.connected:
             return
+        if self._dying and not _USER_ACTION.get():
+            raise CongaConnectionError("sesión cerrada por el servidor; se reintentará enseguida")
         wait = self._retry_at - time.monotonic()
         if wait > 0 and not _USER_ACTION.get():
             # Tras un corte o un kick_out las consultas no reconectan enseguida, para no
@@ -349,6 +378,7 @@ class CongaClient:
         self._ws = None
         self._stop_heartbeat()
         self._authenticated = False
+        self._dying = False
         self._locked.clear()
         self._fail_all(CongaConnectionError(f"conexión cerrada ({reason})"))
         delay = self._kick_delay() if self._kicked else const.RECONNECT_MIN_DELAY
@@ -404,6 +434,8 @@ class CongaClient:
                 self._kick_code = int(str(o.get("content")).strip())
             except ValueError:
                 self._kick_code = None
+            # La sesión ya no vale aunque el WebSocket siga abierto unos instantes.
+            self._dying = True
             if self._kick_code in (const.KICK_NO_HEARTBEAT, const.KICK_NOT_LOGGED_IN, const.KICK_NO_SESSION):
                 # No es otra sesión: la app reconecta en el momento y nosotros también.
                 _LOGGER.debug("El servidor ha cerrado la sesión (kick_out %s: %s); se reconecta",

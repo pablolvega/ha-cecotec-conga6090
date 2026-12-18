@@ -394,3 +394,28 @@ def test_clean_zones_do_not_block_renaming() -> None:
     for m in (nogo, wall):
         with pytest.raises(CongaError, match="paredes virtuales"):
             build_map_plan(m, {10: "B"})
+
+
+@pytest.mark.parametrize("code", [1, 5])
+def test_concurrent_orders_after_kick_share_one_connection(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    """Tras un kick_out (con el socket aún abierto) dos órdenes a la vez: una sola conexión y sin fallos."""
+    monkeypatch.setattr(const, "RECONNECT_MIN_DELAY", 0.05)
+    monkeypatch.setattr(const, "RECONNECT_AFTER_KICK", 0.05)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        c = CongaClient(http, USERNAME, token=TOKEN, user_id=USER_ID, password=PASSWORD,
+                        ws_url=cloud.url, auto_reconnect=True)
+        await c.connect()
+        kick = asyncio.create_task(cloud.kick_out(code, close_after=0.3))
+        await asyncio.sleep(0.05)  # el aviso ya llegó, el socket aún no se ha cerrado
+        await asyncio.gather(c.return_to_base(ROBOT_ID), c.pause(ROBOT_ID))
+        await kick
+        await asyncio.sleep(0.3)  # deja que _reconnect_loop haga su turno
+        assert c.connected
+        assert cloud.connections == 2
+        assert cloud.logins["token"] == 2 and cloud.logins["password"] == 0
+        open_ws = [w for w in cloud.sockets if not w.closed]
+        assert len(open_ws) == 1
+        await c.close()
+
+    run(body)

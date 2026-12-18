@@ -169,6 +169,12 @@ Lo que hace la librería:
 - las consultas periódicas respetan la espera, pero **las órdenes del usuario reconectan en el
   momento** (y echan a la app, que volverá a entrar en cuanto se abra);
 - solo se avisa en el log de la primera expulsión de cada racha.
+- **una sola sesión a la vez**: el aviso `kick_out` llega antes de que el servidor cierre el
+  socket, y en ese intervalo ya no atiende a esa sesión. El cliente la da por muerta en cuanto
+  llega el aviso; `connect()` (siempre bajo un candado, compartido por las órdenes y el bucle de
+  reconexión) espera a que el socket viejo se cierre antes de abrir el nuevo, así que nunca hay
+  dos sesiones vivas ni dos logins a la vez. Si una orden del usuario falla igualmente por la
+  conexión (`conexión cerrada`), se reintenta una vez con la sesión nueva.
 
 Estrategia recomendada para la librería:
 

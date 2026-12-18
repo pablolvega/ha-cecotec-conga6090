@@ -151,6 +151,7 @@ class FakeCloud:
             {"orderid": 5002, "order_name": "Apagado", "enable": 0, "repeat": 1, "weekday": 0b1111111,
              "day_time": 20 * 60, "mapid": 99, "arealist": [], "virwallList": [], "roomPer": []}]
         self.sockets: list[web.WebSocketResponse] = []
+        self.kicked: set[web.WebSocketResponse] = set()
         self.app = web.Application()
         self.app.router.add_get("/", self.handler)
         self.runner: web.AppRunner | None = None
@@ -170,10 +171,16 @@ class FakeCloud:
         if self.runner:
             await self.runner.cleanup()
 
-    async def kick_out(self, code: int = 5) -> None:
-        """Expulsión. 5 = otra sesión con la misma cuenta; 1 = no llegó el latido."""
+    async def kick_out(self, code: int = 5, close_after: float = 0.0) -> None:
+        """Expulsión. 5 = otra sesión con la misma cuenta; 1 = no llegó el latido.
+
+        ``close_after``: segundos que el servidor tarda en cerrar el socket tras el aviso.
+        """
         ws = self.sockets[-1]
+        self.kicked.add(ws)  # como el servidor real: tras el aviso ya no atiende a esa sesión
         await ws.send_str(json.dumps({"tag": "kick_out", "content": str(code)}))
+        if close_after:
+            await asyncio.sleep(close_after)
         await ws.close(code=1006)
 
     async def push_status(self, **changes: Any) -> None:
@@ -187,7 +194,7 @@ class FakeCloud:
         self.sockets.append(ws)
         authed = False
         async for msg in ws:
-            if msg.type != WSMsgType.TEXT:
+            if msg.type != WSMsgType.TEXT or ws in self.kicked:
                 continue
             o = json.loads(msg.data)
             self.requests.append(o)
