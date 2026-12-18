@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
+import functools
 import json
 import logging
 import time
@@ -61,6 +63,25 @@ ROOM_EDIT_TIMEOUT = 20.0
 ROOM_EDIT_MAP_DELAY = 2.0
 ROOM_EDIT_MAP_TRIES = 5
 MIN_ZONE_SIDE = 0.3  # m
+
+# Órdenes del usuario: pueden reconectar aunque se esté esperando tras un kick_out.
+_USER_ACTION: contextvars.ContextVar[bool] = contextvars.ContextVar("conga6090_user_action", default=False)
+
+
+def user_action(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Marca un método como orden del usuario (no una consulta periódica).
+
+    Si la sesión está en pausa porque otra sesión de la misma cuenta (la app) nos echó, una
+    orden sí reconecta en el momento: el usuario la ha pedido y espera que se cumpla.
+    """
+    @functools.wraps(func)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        token = _USER_ACTION.set(True)
+        try:
+            return await func(*args, **kwargs)
+        finally:
+            _USER_ACTION.reset(token)
+    return wrapper
 
 
 def _dumps(obj: Any) -> str:
@@ -113,6 +134,8 @@ class CongaClient:
         self._closing = False
         self._authenticated = False
         self._kicked = False
+        self._kick_streak = 0  # expulsiones seguidas sin una sesión estable entre medias
+        self._connected_at = 0.0
         self._retry_at = 0.0  # time.monotonic() antes del cual no se reconecta
         self._last_trace = 0
         self._pending: dict[str, asyncio.Future] = {}
@@ -144,6 +167,20 @@ class CongaClient:
     @property
     def connected(self) -> bool:
         return self._ws is not None and not self._ws.closed and self._authenticated
+
+    @property
+    def kicked(self) -> bool:
+        """True si la última desconexión fue un kick_out (otra sesión con la misma cuenta)."""
+        return self._kicked and not self.connected
+
+    @property
+    def kick_streak(self) -> int:
+        return self._kick_streak
+
+    @property
+    def retry_in(self) -> float:
+        """Segundos que faltan para volver a intentar conectar (0 si ya se puede)."""
+        return 0.0 if self.connected else max(0.0, self._retry_at - time.monotonic())
 
     def add_listener(self, listener: Listener) -> Callable[[], None]:
         """Registra ``listener(evento, robot_id, datos)``. Devuelve una función para quitarlo."""
@@ -191,6 +228,7 @@ class CongaClient:
                 raise
             self._kicked = False
             self._retry_at = 0.0
+            self._connected_at = time.monotonic()
             self._emit(EVENT_CONNECTED, None)
 
     async def close(self) -> None:
@@ -236,10 +274,11 @@ class CongaClient:
         if self.connected:
             return
         wait = self._retry_at - time.monotonic()
-        if wait > 0:
-            # Tras un corte o un kick_out no se reconecta enseguida (ni siquiera al consultar),
-            # para no pelearse con otra sesión de la misma cuenta.
-            raise CongaConnectionError(f"sin conexión; se reintentará en {wait:.0f} s")
+        if wait > 0 and not _USER_ACTION.get():
+            # Tras un corte o un kick_out las consultas no reconectan enseguida, para no
+            # pelearse con otra sesión de la misma cuenta. Las órdenes del usuario sí.
+            who = " (otra sesión con la misma cuenta, ¿la app?)" if self._kicked else ""
+            raise CongaConnectionError(f"sin conexión{who}; se reintentará en {wait:.0f} s")
         await self.connect()
 
     def _fail_all(self, err: Exception) -> None:
@@ -281,11 +320,24 @@ class CongaClient:
         self._authenticated = False
         self._locked.clear()
         self._fail_all(CongaConnectionError(f"conexión cerrada ({reason})"))
-        delay = const.RECONNECT_AFTER_KICK if self._kicked else const.RECONNECT_MIN_DELAY
+        delay = self._kick_delay() if self._kicked else const.RECONNECT_MIN_DELAY
         self._retry_at = time.monotonic() + delay
         self._emit(EVENT_DISCONNECTED, None, reason)
         if self._auto_reconnect and not self._closing and self._reconnect_task is None:
             self._reconnect_task = asyncio.create_task(self._reconnect_loop(), name="conga6090-reconnect")
+
+    def _kick_delay(self) -> float:
+        """Espera tras un kick_out: crece con cada expulsión seguida.
+
+        La app oficial vuelve a conectarse en cuanto la echan, así que si está abierta cada
+        reconexión nuestra acaba en otra expulsión. Doblando la espera (1, 2, 4… min, hasta
+        ``KICK_MAX_DELAY``) dejamos de pelear; una sesión que dura ``KICK_STABLE_AFTER`` s
+        pone la cuenta a cero.
+        """
+        if self._connected_at and time.monotonic() - self._connected_at >= const.KICK_STABLE_AFTER:
+            self._kick_streak = 0
+        self._kick_streak += 1
+        return min(const.RECONNECT_AFTER_KICK * 2 ** (self._kick_streak - 1), const.KICK_MAX_DELAY)
 
     async def _reconnect_loop(self) -> None:
         delay = const.RECONNECT_MIN_DELAY
@@ -311,7 +363,12 @@ class CongaClient:
     def _handle_text(self, o: dict[str, Any]) -> None:
         tag = o.get("tag")
         if tag == const.TAG_KICK_OUT:
-            _LOGGER.warning("El servidor ha cerrado la sesión (kick_out): otra sesión con la misma cuenta")
+            first = self._kick_streak == 0 or (
+                self._connected_at and time.monotonic() - self._connected_at >= const.KICK_STABLE_AFTER)
+            # Solo se avisa de la primera expulsión de una racha; el resto va a debug.
+            _LOGGER.log(logging.WARNING if first else logging.DEBUG,
+                        "El servidor ha cerrado la sesión (kick_out): otra sesión con la misma cuenta "
+                        "(¿la app abierta?). Se esperará antes de reconectar")
             self._kicked = True
             self._emit(EVENT_KICKED, None)
             return
@@ -609,6 +666,7 @@ class CongaClient:
             raise CongaError(f"programación desconocida: {plan_id}. Existentes: {valid}")
         return plan
 
+    @user_action
     async def save_plan(self, robot_id: int, *, name: str, minute_of_day: int, days: Iterable[int],
                         room_ids: Iterable[int] | None = None, plan_id: int | None = None,
                         enabled: bool = True, repeat: bool = True, wind_power: int | None = None,
@@ -651,6 +709,7 @@ class CongaClient:
         await self.send_to_robot(robot_id, "setOrder6090", {"order": order})
         return await self.get_plans(robot_id)
 
+    @user_action
     async def set_plan_enabled(self, robot_id: int, plan_id: int, enabled: bool) -> list[CleaningPlan]:
         """Activa o desactiva una programación: la app reenvía la orden entera con ``enable`` cambiado."""
         plan = await self._plan(robot_id, plan_id)
@@ -658,12 +717,14 @@ class CongaClient:
         await self.send_to_robot(robot_id, "setOrder6090", {"order": order})
         return await self.get_plans(robot_id)
 
+    @user_action
     async def delete_plan(self, robot_id: int, plan_id: int) -> list[CleaningPlan]:
         """Borra una programación (``deleteOrder6090``)."""
         plan = await self._plan(robot_id, plan_id)
         await self.send_to_robot(robot_id, "deleteOrder6090", {"orderid": plan.plan_id})
         return await self.get_plans(robot_id)
 
+    @user_action
     async def rename_room(self, robot_id: int, room_id: int, name: str) -> RobotMap:
         """Cambia el nombre de una estancia en el robot (``setPlanData6090``, API.md §7.4).
 
@@ -681,6 +742,7 @@ class CongaClient:
         await self.send_to_robot(robot_id, "setPlanData6090", payload)
         return await self.get_map(robot_id, force=True)
 
+    @user_action
     async def split_room(self, robot_id: int, start: tuple[float, float], end: tuple[float, float],
                          room_id: int | None = None) -> RobotMap:
         """Divide una estancia en dos con una línea (``splitRoom``, API.md §7.5).
@@ -700,6 +762,7 @@ class CongaClient:
             "endX": round(p1[0], 3), "endY": round(p1[1], 3),
         })
 
+    @user_action
     async def merge_rooms(self, robot_id: int, room_ids: Iterable[int]) -> RobotMap:
         """Une estancias vecinas en una (``mergeRooms``, API.md §7.5). Devuelve el mapa releído."""
         ids = list(dict.fromkeys(int(i) for i in room_ids))
@@ -749,6 +812,7 @@ class CongaClient:
         _LOGGER.warning("El robot aceptó %s pero las estancias del mapa siguen igual", control)
         return robot_map
 
+    @user_action
     async def clean_zones(self, robot_id: int, zones: Iterable[Iterable[float]], *,
                           twice_clean: bool = False) -> None:
         """Limpia una o varias zonas rectangulares, como la pantalla de zonas de la app.
@@ -776,6 +840,7 @@ class CongaClient:
         })
         await self.set_mode(robot_id, const.MODE_TYPE_ZONE, const.MODE_VALUE_START)
 
+    @user_action
     async def clean_rooms(self, robot_id: int, room_ids: Iterable[int] | None = None, *,
                           wind_power: int | None = None, water_level: int | None = None,
                           twice_clean: bool | None = None) -> None:
@@ -806,25 +871,31 @@ class CongaClient:
                                        water_level=water_level, twice_clean=twice_clean)
         await self.send_to_robot(robot_id, "setRoomCleanPlan", {"order": order})
 
+    @user_action
     async def clean_all(self, robot_id: int) -> None:
         """Limpieza única de toda la casa, como el botón de la app."""
         await self.clean_rooms(robot_id, None)
 
+    @user_action
     async def set_mode(self, robot_id: int, mode_type: int, value: int) -> dict[str, Any] | None:
         data = dict(const.DEVICE_CTRL_BASE)
         data.update(type=mode_type, value=value)
         return await self.send_to_robot(robot_id, "set_mode", data)
 
+    @user_action
     async def pause(self, robot_id: int) -> None:
         await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_PAUSE)
 
+    @user_action
     async def resume(self, robot_id: int) -> None:
         await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_START)
 
+    @user_action
     async def stop(self, robot_id: int) -> None:
         """Sin verificar en captura (API.md §5.2)."""
         await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_STOP)
 
+    @user_action
     async def return_to_base(self, robot_id: int) -> None:
         await self.set_mode(robot_id, const.MODE_TYPE_DOCK, const.MODE_VALUE_START)
 

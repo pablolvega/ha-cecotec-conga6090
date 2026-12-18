@@ -20,6 +20,9 @@ from homeassistant.util import dt as dt_util
 
 from .conga6090 import (
     EVENT_AUTH,
+    EVENT_CONNECTED,
+    EVENT_DISCONNECTED,
+    EVENT_KICKED,
     EVENT_MAP,
     EVENT_PLANS,
     EVENT_STATUS,
@@ -164,6 +167,9 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
     def _on_client_event(self, event: str, robot_id: int | None, payload: Any) -> None:
         if event == EVENT_AUTH:
             self._persist_token(payload)
+            return
+        if event in (EVENT_CONNECTED, EVENT_DISCONNECTED, EVENT_KICKED):
+            self.async_update_listeners()  # sensor de sesión en la nube
             return
         if robot_id != self.robot_id or self.data is None:
             return

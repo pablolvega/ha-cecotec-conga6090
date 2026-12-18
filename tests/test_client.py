@@ -203,6 +203,30 @@ def test_status_push_and_kick_out_reconnect(monkeypatch: pytest.MonkeyPatch) -> 
     assert cloud.logins == {"password": 1, "token": 1}
 
 
+def test_user_action_reconnects_during_kick_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(const, "RECONNECT_AFTER_KICK", 30.0)
+
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url, auto_reconnect=True)
+        await c.connect()
+        await cloud.kick_out()
+        await asyncio.sleep(0.05)
+        assert c.kicked and 25 < c.retry_in <= 30
+        # Una consulta espera...
+        with pytest.raises(CongaError, match="otra sesión"):
+            await c.get_devices()
+        # ...pero una orden del usuario reconecta en el momento
+        await c.return_to_base(ROBOT_ID)
+        assert c.connected and cloud.connections == 2 and not c.kicked
+        # Otra expulsión enseguida: la espera se dobla
+        await cloud.kick_out()
+        await asyncio.sleep(0.05)
+        assert c.kick_streak == 2 and 55 < c.retry_in <= 60
+        await c.close()
+
+    run(body)
+
+
 def test_parse_bind_list_formats() -> None:
     from conga6090.client import _parse_id_list
 

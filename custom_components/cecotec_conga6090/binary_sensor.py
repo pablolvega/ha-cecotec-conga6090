@@ -1,9 +1,10 @@
-"""Aviso de fallo: el robot informa de un código que no es de funcionamiento normal."""
+"""Aviso de fallo del robot y estado de la sesión en la nube."""
 from __future__ import annotations
 
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -14,7 +15,7 @@ from .entity import CongaEntity
 
 async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    async_add_entities([CongaProblem(entry.runtime_data)])
+    async_add_entities([CongaProblem(entry.runtime_data), CongaCloud(entry.runtime_data)])
 
 
 class CongaProblem(CongaEntity, BinarySensorEntity):
@@ -39,3 +40,31 @@ class CongaProblem(CongaEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         status = self.coordinator.data.status
         return {"codigo": status.fault_code if status else None}
+
+
+class CongaCloud(CongaEntity, BinarySensorEntity):
+    """Conectado a la nube. Apagado con ``otra_sesion`` = la app (misma cuenta) nos ha echado."""
+
+    _attr_translation_key = "cloud"
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: CongaCoordinator) -> None:
+        super().__init__(coordinator, "cloud")
+
+    @property
+    def available(self) -> bool:
+        return True  # justo cuando no hay conexión es cuando más interesa
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.client.connected
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        client = self.coordinator.client
+        return {
+            "otra_sesion": client.kicked,
+            "reintento_en_s": round(client.retry_in),
+            "expulsiones_seguidas": client.kick_streak,
+        }

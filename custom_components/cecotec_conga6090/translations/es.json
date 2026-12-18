@@ -92,6 +92,9 @@
     "binary_sensor": {
       "problem": {
         "name": "Problema"
+      },
+      "cloud": {
+        "name": "Sesión en la nube"
       }
     },
     "calendar": {

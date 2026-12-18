@@ -68,4 +68,6 @@ DEFAULT_TWICE_CLEAN = 0
 MIN_QUERY_INTERVAL = 30.0  # segundos entre consultas de estado/mapa al robot
 RECONNECT_MIN_DELAY = 10.0
 RECONNECT_MAX_DELAY = 300.0
-RECONNECT_AFTER_KICK = 60.0  # tras kick_out (otra sesión con la misma cuenta)
+RECONNECT_AFTER_KICK = 60.0  # tras kick_out (otra sesión con la misma cuenta); se dobla en cada racha
+KICK_MAX_DELAY = 1800.0  # espera máxima tras kick_out seguidos
+KICK_STABLE_AFTER = 600.0  # una sesión que dura esto pone a cero la racha de expulsiones
