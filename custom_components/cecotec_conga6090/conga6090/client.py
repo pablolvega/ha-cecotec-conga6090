@@ -64,7 +64,8 @@ ROOM_EDIT_TIMEOUT = 20.0
 ROOM_EDIT_MAP_DELAY = 2.0
 ROOM_EDIT_MAP_TRIES = 5
 MIN_ZONE_SIDE = 0.3  # m
-ZONE_PAUSE_TIMEOUT = 10.0  # s que se espera a que la limpieza previa a la zona quede en pausa
+ZONE_UNDOCK_TIMEOUT = 60.0  # s que se espera a que la limpieza previa a la zona salga de la base
+ZONE_PAUSE_TIMEOUT = 10.0  # s que se espera a que esa limpieza quede en pausa
 PREFERENCE_SETTLE = 1.5  # s entre set_preference y releer el estado
 
 # Órdenes del usuario: pueden reconectar aunque se esté esperando tras un kick_out.
@@ -904,7 +905,7 @@ class CongaClient:
 
         Parado (workMode 0), en la base o fuera, el robot acepta ``set_area`` y ``set_mode`` 6
         pero no limpia (API.md §7.6). Se empieza a limpiar la estancia de la primera zona y se
-        pausa enseguida, antes de que se aleje de la base.
+        pausa en cuanto sale de la base: en pausa sobre la base vuelve a 0 al momento.
         """
         pts = areas[0]["PointList"]
         cx = sum(float(p["PointX"]) for p in pts) / len(pts)
@@ -916,8 +917,15 @@ class CongaClient:
                 raise CongaError("el mapa no tiene estancias: no se puede preparar la zona")
             room = rooms[0].room_id
         _LOGGER.debug("Zona: se arranca y pausa la estancia %s para que el robot la acepte", room)
-        async with self._watch_work_mode(robot_id, set(const.WORK_MODES_PAUSED)) as paused:
+        async with self._watch_status(
+                robot_id, lambda st: st.work_mode in const.WORK_MODES_CLEANING and not st.charging) as left:
             await self.clean_rooms(robot_id, [room])
+            try:
+                await asyncio.wait_for(asyncio.shield(left), ZONE_UNDOCK_TIMEOUT)
+            except asyncio.TimeoutError:
+                _LOGGER.debug("El robot no avisó de que ha salido de la base; se pausa igualmente")
+        async with self._watch_status(
+                robot_id, lambda st: st.work_mode in const.WORK_MODES_PAUSED and not st.charging) as paused:
             await self.pause(robot_id)
             try:
                 await asyncio.wait_for(asyncio.shield(paused), ZONE_PAUSE_TIMEOUT)
@@ -925,12 +933,13 @@ class CongaClient:
                 _LOGGER.debug("El robot no avisó de la pausa; se manda la zona igualmente")
 
     @contextlib.asynccontextmanager
-    async def _watch_work_mode(self, robot_id: int, modes: set[int]) -> AsyncIterator[asyncio.Future[None]]:
-        """Futuro que se completa con el primer aviso de estado con alguno de ``modes``."""
+    async def _watch_status(self, robot_id: int,
+                            match: Callable[[RobotStatus], bool]) -> AsyncIterator[asyncio.Future[None]]:
+        """Futuro que se completa con el primer aviso de estado que cumpla ``match``."""
         fut: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
         def _listener(event: str, rid: int | None, data: Any) -> None:
-            if event == EVENT_STATUS and rid == robot_id and data.work_mode in modes and not fut.done():
+            if event == EVENT_STATUS and rid == robot_id and match(data) and not fut.done():
                 fut.set_result(None)
 
         remove = self.add_listener(_listener)

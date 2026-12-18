@@ -138,6 +138,7 @@ class FakeCloud:
         self.valid_tokens = {TOKEN}
         self.connections = 0
         self.work_mode = 0  # como el robot: 1 limpiando, 4 en pausa, 30 limpiando una zona
+        self.docked = True
         self.send_empty_map = False
         self.room_names: dict[int, str] = {}
         self.map_walls = False
@@ -240,9 +241,9 @@ class FakeCloud:
             await ws.send_str(json.dumps({"tag": "sweeper-transmit/to_bind",
                                           "content": {**content, "did": robot_id}}))
 
-        async def set_work_mode(mode: int) -> None:
+        async def set_work_mode(mode: int, charging: bool = False) -> None:
             self.work_mode = mode
-            await push({**STATUS, "control": "status", "workMode": mode})
+            await push({**STATUS, "control": "status", "workMode": mode, "chargeStatus": int(charging)})
 
         if control == "get_status":
             await push({**STATUS, "control": "get_status", "workMode": self.work_mode})
@@ -283,9 +284,13 @@ class FakeCloud:
             if (data["type"], data["value"]) == (6, 1):
                 await set_work_mode(30 if self.work_mode in (4, 30, 31, 35) else 0)
             elif (data["type"], data["value"]) == (0, 2) and self.work_mode == 1:
-                await set_work_mode(4)
+                # En pausa sobre la base vuelve a 0 enseguida; fuera, se queda en 4.
+                await set_work_mode(0 if self.docked else 4, self.docked)
         elif control == "setRoomCleanPlan":
             await push({"result": 0, "control": control})
+            await set_work_mode(1, self.docked)
+            await asyncio.sleep(0.05)
+            self.docked = False  # sale de la base
             await set_work_mode(1)
         else:
             await push({"result": 0, "control": control})

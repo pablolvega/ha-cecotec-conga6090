@@ -658,8 +658,10 @@ cuando llega `set_mode` 6/1 (la app manda lo mismo: `PlanAreaAddFragment.startCl
 | 35 (zona terminada) | 30 y limpia (captura de la app) |
 
 Lo que hace la librería: si el robot no está en 4, 30, 31 o 35, manda limpiar la estancia donde
-cae la zona (`setRoomCleanPlan`), la pausa enseguida (`set_mode` 0/2, el robot apenas se mueve)
-y después `set_area` + `set_mode` 6/1. En la prueba (robot en la base) pasó a 30 al segundo, se
+cae la zona (`setRoomCleanPlan`), espera a que salga de la base (`chargeStatus` 0), la pausa
+(`set_mode` 0/2) y después manda `set_area` + `set_mode` 6/1. Hay que esperar a que salga: en
+pausa sobre la base (0.2.9 pausaba a los 0,15 s) el robot vuelve a 0 en menos de un segundo y
+la zona no arranca. En la prueba (robot en la base) pasó a 30 al segundo, se
 mantuvo en 30 ~1:45 con la zona de 1,6 × 1,7 m y volvió a la base (`faultCode` 2102 de camino,
 2103 al llegar, `workMode` 0).
 
