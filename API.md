@@ -452,6 +452,11 @@ no llegan tramas de posición (tipo 0). Limpiando una estancia, en cambio, llega
 10 s con posición y recorrido, y 7–11 posiciones sueltas entre mapa y mapa. Falta ver de dónde
 saca la app la posición durante una zona.
 
+**La app tampoco la tiene.** Con una zona lanzada desde HA y la app abierta (sin HA
+conectado), la app recibe lo mismo: `parseRobotPoseInfo` con x = y = 0 y
+`parseDeviceHistoryPoseInfo` con 0 puntos, y no dibuja el robot. Es cosa del robot, no se
+puede arreglar desde la integración.
+
 ### 6.2 Formato de la trama binaria (big-endian)
 
 ```
