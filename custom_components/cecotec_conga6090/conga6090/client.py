@@ -1056,6 +1056,20 @@ class CongaClient:
         return await self.send_to_robot(robot_id, "set_mode", data)
 
     @user_action
+    async def set_time(self, robot_id: int, *, now: float | None = None,
+                       utc_offset: int | None = None) -> None:
+        """Pone en hora el robot (``set_time``, API.md §5.1), como hace la app al conectarse.
+
+        ``utc_offset`` es la diferencia con UTC en segundos (3600 en invierno en España, 7200 en
+        verano); por defecto, la del sistema. El robot no cambia solo de hora en verano/invierno.
+        """
+        if now is None:
+            now = time.time()
+        if utc_offset is None:
+            utc_offset = time.localtime(now).tm_gmtoff
+        await self.send_to_robot(robot_id, "set_time", {"timezone": int(utc_offset), "time": int(now)})
+
+    @user_action
     async def set_preference(self, robot_id: int, *, wind_power: int | None = None,
                              water_level: int | None = None) -> None:
         """Potencia y agua por defecto (``set_preference``, API.md §5.6), como el diálogo de la app."""

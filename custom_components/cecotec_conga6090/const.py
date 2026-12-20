@@ -35,6 +35,9 @@ COMMAND_ROBOT: Final = "robot_command"
 
 # Programaciones del robot: se leen al arrancar y, como mucho, una vez por hora.
 PLANS_REFRESH = timedelta(hours=1)
+# Hora del robot: no cambia sola de horario de verano/invierno. Se pone en hora al arrancar, cuando
+# cambia la diferencia con UTC de la zona horaria de HA y, además, una vez al día.
+TIME_SYNC_REFRESH: Final = timedelta(days=1)
 
 SERVICE_SAVE_PLAN: Final = "save_plan"
 SERVICE_DELETE_PLAN: Final = "delete_plan"

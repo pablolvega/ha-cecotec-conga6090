@@ -120,6 +120,7 @@ y reinicia.
 | `switch.<robot>_plan_<nombre>` | Uno por programación: activarla o desactivarla (aparecen y desaparecen solos) |
 | `text.<robot>_nombre_de_<estancia>` | Uno por estancia: escribir un nombre nuevo lo cambia en el robot (y en la app) |
 | `select.<robot>_nivel_de_agua` | Agua por defecto (sin agua, baja, media, alta). La potencia es la `fan_speed` del aspirador |
+| `button.<robot>_poner_en_hora` | Pone en hora el robot (también se hace solo, ver abajo) |
 | `binary_sensor.<robot>_sesion_en_la_nube` | Conectado a la nube; atributos `otra_sesion` (la app te ha echado), `reintento_en_s` |
 
 Funcionamiento:
@@ -132,6 +133,10 @@ Funcionamiento:
   vez por hora (`getOrder6090`). Desde la 0.1.4 se pueden crear, cambiar, activar y borrar
   (ver abajo). Si las cambias en la app, HA lo verá en la siguiente lectura (o con
   **Actualizar mapa**/recargar la integración).
+- **Hora del robot:** el robot no cambia solo de horario de verano a invierno; la app lo pone
+  en hora (`set_time`) cada vez que se abre. HA lo hace igual, con la hora y la zona horaria de
+  HA: al arrancar, en la primera consulta tras el cambio de hora (en un minuto como mucho) y una
+  vez al día. Así las programaciones empiezan a su hora sin abrir la app.
 - **Nombre de las estancias:** se cambian con las entidades `text`, la acción `rename_room` o la
   tarjeta. Por seguridad, si el mapa tiene paredes virtuales o zonas prohibidas, se rechaza
   (hay que hacerlo desde la app): reenviarlas no está verificado y se podrían borrar. Las zonas

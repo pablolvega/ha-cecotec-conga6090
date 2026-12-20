@@ -50,6 +50,7 @@ from .const import (
     MIN_SCAN_INTERVAL,
     STORAGE_SAVE_DELAY,
     STORAGE_VERSION,
+    TIME_SYNC_REFRESH,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -100,6 +101,8 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
         self._map_polling = False
         self._closed = False
         self._map_blob: str | None = None  # mapa comprimido para la caché
+        self._time_offset: int | None = None  # diferencia con UTC enviada al robot la última vez
+        self._time_synced: datetime | None = None
         self._unsub_client = client.add_listener(self._on_client_event)
         self._room_removal_listeners: list[Callable[[set[int]], None]] = []
         self.data = CongaData()
@@ -271,6 +274,11 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
             except CongaError as err:
                 # Se mantiene el último mapa válido; se reintentará en la próxima consulta.
                 _LOGGER.debug("No se pudo actualizar el mapa (%s); se conserva el anterior", err)
+        if not from_server and self._need_time_sync():
+            try:
+                await self.async_sync_time()
+            except CongaError as err:
+                _LOGGER.debug("No se pudo poner en hora el robot (%s)", err)
         if not from_server and self._need_plans():
             try:
                 plans = await self.client.get_plans(self.robot_id)
@@ -283,6 +291,29 @@ class CongaCoordinator(DataUpdateCoordinator[CongaData]):
         """Las programaciones se leen al arrancar y, como mucho, una vez por hora."""
         updated = self.data.plans_updated
         return updated is None or dt_util.utcnow() - updated > PLANS_REFRESH
+
+    @staticmethod
+    def _utc_offset() -> int:
+        """Diferencia con UTC, en segundos, de la zona horaria configurada en HA."""
+        offset = dt_util.now().utcoffset()
+        return int(offset.total_seconds()) if offset else 0
+
+    def _need_time_sync(self) -> bool:
+        """Al arrancar, si cambia la hora (verano/invierno o zona de HA) y una vez al día."""
+        if self._time_synced is None or self._time_offset != self._utc_offset():
+            return True
+        return dt_util.utcnow() - self._time_synced > TIME_SYNC_REFRESH
+
+    async def async_sync_time(self) -> None:
+        """Pone en hora el robot con la hora y la zona horaria de HA."""
+        offset = self._utc_offset()
+        await self.client.set_time(self.robot_id, now=dt_util.utcnow().timestamp(), utc_offset=offset)
+        if self._time_offset is not None and self._time_offset != offset:
+            _LOGGER.info("Cambio de hora: robot puesto en hora (UTC%+.1f h)", offset / 3600)
+        else:
+            _LOGGER.debug("Robot puesto en hora (UTC%+.1f h)", offset / 3600)
+        self._time_offset = offset
+        self._time_synced = dt_util.utcnow()
 
     async def async_refresh_plans(self) -> None:
         try:
