@@ -139,6 +139,9 @@
       },
       "refresh_map": {
         "name": "Actualizar mapa"
+      },
+      "sync_time": {
+        "name": "Poner en hora"
       }
     },
     "image": {

@@ -336,7 +336,7 @@ Todos los comandos van por el mismo servicio:
 | `getMapAll` | `{"mask":0,"maplist":[{"map_id":<MAP_ID>}], …}` | `{"result":0}` + **trama binaria tipo 3** |
 | `getOrder6090` | igual que `get_status` | programaciones con estancias (§7.2) |
 | `selectMapPlan` | `{"mapid":<MAP_ID>,"planid":0,"type":1}` | `{"result":0}` (~1,7 s) |
-| `set_time` | `{"timezone":3600,"time":<epoch s>}` | `{"result":0}` |
+| `set_time` | `{"timezone":3600,"time":<epoch s>}` | `{"result":0}`. La app lo manda al conectarse: `timezone` es la diferencia con UTC en segundos (3600 en invierno en España). El robot no cambia solo de hora en verano/invierno |
 | `get_voice` / `setVoiceType` | | `{"volume":10,"voiceMode":1}` |
 | `get_quiet_time` | | `{"is_open":1,"begin_time":1320,"end_time":420}` (minutos del día) |
 | `get_systemConfig` | `{"type":2,"value":0}` | `{"type":2,"value":1}` |

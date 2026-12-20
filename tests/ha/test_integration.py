@@ -273,3 +273,31 @@ async def test_plans_and_room_names(hass: HomeAssistant, enable_custom_integrati
     await hass.services.async_call(DOMAIN, "rename_room", {"entity_id": vacuum, "room": "salón", "name": "Comedor"},
                                    blocking=True)
     assert hass.states.get(_entity(hass, "text", "room_name_10")).state == "Comedor"
+
+
+async def test_clock_sync_on_start_and_dst_change(hass: HomeAssistant, enable_custom_integrations,  # noqa: ANN001
+                                                  cloud: FakeCloud) -> None:
+    await hass.config.async_update(time_zone="Europe/Madrid")
+    entry_id = await _setup(hass)
+    coordinator = hass.config_entries.async_get_entry(entry_id).runtime_data
+
+    def synced() -> list[dict]:
+        return [c for c in cloud.commands if c["control"] == "set_time"]
+
+    first = synced()
+    assert len(first) == 1 and first[0]["timezone"] in (3600, 7200)
+
+    # Sin cambio de hora, la consulta periódica no vuelve a mandarlo.
+    await coordinator.async_refresh()
+    assert len(synced()) == 1
+
+    # Cambio de hora (otra diferencia con UTC): se vuelve a poner en hora en la siguiente consulta.
+    coordinator.client._status_at.clear()  # noqa: SLF001
+    with patch.object(type(coordinator), "_utc_offset", staticmethod(lambda: 10800)):
+        await coordinator.async_refresh()
+    assert synced()[-1]["timezone"] == 10800
+
+    # El botón lo manda cuando se pulsa.
+    await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "button", "sync_time")},
+                                   blocking=True)
+    assert len(synced()) == 3

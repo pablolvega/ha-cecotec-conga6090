@@ -419,3 +419,13 @@ def test_concurrent_orders_after_kick_share_one_connection(monkeypatch: pytest.M
         await c.close()
 
     run(body)
+
+
+def test_set_time_payload() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.set_time(ROBOT_ID, now=1_766_000_000.7, utc_offset=3600)
+
+    cloud = run(body)
+    cmds = [cmd for cmd in cloud.commands if cmd["control"] == "set_time"]
+    assert cmds == [{"control": "set_time", "timezone": 3600, "time": 1_766_000_000}]

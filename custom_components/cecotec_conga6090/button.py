@@ -1,4 +1,4 @@
-"""Botones: uno por estancia (limpiar solo esa estancia) y actualizar el mapa."""
+"""Botones: uno por estancia (limpiar solo esa estancia), actualizar el mapa y poner en hora."""
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
@@ -25,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CongaConfigEntry,
         known.update(r.room_id for r in new)
         async_add_entities(CongaRoomButton(coordinator, r.room_id) for r in new)
 
-    async_add_entities([CongaRefreshMapButton(coordinator)])
+    async_add_entities([CongaRefreshMapButton(coordinator), CongaSyncTimeButton(coordinator)])
     add_new_rooms()
     # Si el robot crea estancias nuevas (mapa rehecho), aparecen sus botones sin reiniciar.
     entry.async_on_unload(coordinator.async_add_listener(add_new_rooms))
@@ -73,3 +73,19 @@ class CongaRefreshMapButton(CongaEntity, ButtonEntity):
             await self.coordinator.async_refresh_map()
         except Exception as err:  # noqa: BLE001
             raise HomeAssistantError(str(err)) from err
+
+
+class CongaSyncTimeButton(CongaEntity, ButtonEntity):
+    """Pone en hora el robot (también se hace solo al cambiar la hora y una vez al día)."""
+
+    _attr_translation_key = "sync_time"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CongaCoordinator) -> None:
+        super().__init__(coordinator, "sync_time")
+
+    async def async_press(self) -> None:
+        try:
+            await self.coordinator.async_sync_time()
+        except CongaError as err:
+            raise HomeAssistantError(f"No se pudo poner en hora el robot: {err}") from err

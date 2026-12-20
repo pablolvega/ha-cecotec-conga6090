@@ -139,6 +139,9 @@
       },
       "refresh_map": {
         "name": "Refresh map"
+      },
+      "sync_time": {
+        "name": "Sync clock"
       }
     },
     "image": {
