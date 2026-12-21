@@ -329,3 +329,19 @@ async def test_history_details_and_image(hass: HomeAssistant, enable_custom_inte
         resp = await client.get(f"/api/{DOMAIN}/history_image/vacuum.otro", params={"name": HISTORY_IMAGE})
         assert resp.status == 404
     assert cloud.image_requests == [HISTORY_IMAGE]
+
+
+async def test_card_next_plan_and_stop(hass: HomeAssistant, enable_custom_integrations, cloud: FakeCloud,  # noqa: ANN001
+                                       hass_client) -> None:  # noqa: ANN001
+    await _setup(hass)
+    vacuum = _entity(hass, "vacuum", "vacuum")
+    client = await hass_client()
+    resp = await client.get(f"/api/{DOMAIN}/map/{vacuum}")
+    assert resp.status == 200
+    data = await resp.json()
+    # «Mañanas» (activa, 9:15) es la próxima; «Apagado» está desactivada
+    assert data["next_plan"]["name"] == "Mañanas" and data["next_plan"]["at"][11:16] == "09:15"
+
+    await hass.services.async_call("vacuum", "stop", {"entity_id": vacuum}, blocking=True)
+    modes = [(c["type"], c["value"]) for c in cloud.commands if c["control"] == "set_mode"]
+    assert modes[-1] == (0, 0)

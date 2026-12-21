@@ -236,10 +236,12 @@ sola al arrancar HA). Tiene:
 - **Estancias:** tocarlas en el orden de limpieza, elegir potencia, agua y doble pasada, y limpiar.
 - **Zona** (experimental), **Dividir** (tocar la estancia y arrastrar una línea), **Unir**
   (tocar vecinas) y **Nombre**.
-- Estado, batería, superficie y tiempo; empezar, pausar y volver a la base.
+- Estado, batería, superficie y tiempo; empezar, pausar, detener y volver a la base.
+- Sin mapa (robot nuevo o mapa borrado), **Empezar** arranca igualmente: el robot crea el mapa en
+  esa primera limpieza y la tarjeta lo va dibujando.
 - Pestañas de **Programaciones** (activar, crear, editar, borrar; en cada una, el orden de las
   estancias y, en cada una, modo (auto o bordes), potencia, agua, doble pasada y turbo en
-  alfombras, como en la app) e **Historial** (30 días). Al tocar una limpieza se abre su detalle,
+  alfombras, como en la app; arriba, la próxima limpieza programada) e **Historial** (30 días). Al tocar una limpieza se abre su detalle,
   como en la app: el mapa de esa limpieza, inicio y fin, duración, superficie, resultado,
   potencia y agua.
 
