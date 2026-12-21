@@ -138,8 +138,15 @@ class CleaningRecord:
     end: datetime
     duration_min: int
     area_m2: float
-    status: int
-    image_path: str
+    status: int               # taskStatus: 1 completada, 2 interrumpida (por confirmar)
+    image_path: str           # sweepImgUrl: PNG del mapa de esa limpieza
+    record_id: str = ""
+    wind_power: int | None = None   # cleanPerfer: 0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto
+    water_level: int | None = None  # waterCtrl: 10 sin agua … 13 alta
+    clean_type: int | None = None   # cleanType (52 en una limpieza completa; sin descifrar)
+    mopping: int | None = None      # sweepOrMopping
+    map_name: str = ""
+    room_name: str = ""
     raw: dict[str, Any] = field(repr=False, default_factory=dict)
 
     @classmethod
@@ -151,6 +158,13 @@ class CleaningRecord:
             area_m2=_int(d.get("totalArea")) / 100,
             status=_int(d.get("taskStatus")),
             image_path=d.get("sweepImgUrl") or "",
+            record_id=str(d.get("id") or d.get("taskId") or ""),
+            wind_power=_int(d["cleanPerfer"]) if d.get("cleanPerfer") is not None else None,
+            water_level=_int(d["waterCtrl"]) if d.get("waterCtrl") is not None else None,
+            clean_type=_int(d["cleanType"]) if d.get("cleanType") is not None else None,
+            mopping=_int(d["sweepOrMopping"]) if d.get("sweepOrMopping") is not None else None,
+            map_name=str(d.get("mapName") or ""),
+            room_name=str(d.get("roomName") or ""),
             raw=d,
         )
 

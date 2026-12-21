@@ -4,6 +4,9 @@
   recursos a mano).
 * ``GET /api/cecotec_conga6090/map/<vacuum entity_id>``: mapa, estancias, estado y
   programaciones de ese robot (hace falta haber iniciado sesión en Home Assistant).
+* ``GET /api/cecotec_conga6090/history_image/<vacuum entity_id>?name=<image>``: PNG del mapa de
+  una limpieza del historial (``image`` de ``get_history``). La nube lo sirve por HTTP sin cifrar,
+  que el navegador no carga desde un Home Assistant con HTTPS; por eso pasa por aquí.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .conga6090 import RobotMap
+from .conga6090 import CongaError, RobotMap
 from .conga6090.mapdata import cell_room
 from .const import DOMAIN, FAN_SPEEDS, WATER_OPTIONS
 from .coordinator import CongaCoordinator
@@ -38,6 +41,19 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False)])
     add_extra_js_url(hass, f"{CARD_URL}?v={version}")
     hass.http.register_view(CongaMapView())
+    hass.http.register_view(CongaHistoryImageView())
+
+
+def _coordinator(hass: HomeAssistant, entity_id: str) -> CongaCoordinator | str:
+    """Coordinador del robot de esa entidad, o el motivo por el que no lo hay."""
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None or entry.platform != DOMAIN or entry.config_entry_id is None:
+        return "Entidad desconocida"
+    config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
+    coordinator = getattr(config_entry, "runtime_data", None)
+    if not isinstance(coordinator, CongaCoordinator):
+        return "La integración no está cargada"
+    return coordinator
 
 
 class CongaMapView(HomeAssistantView):
@@ -48,15 +64,33 @@ class CongaMapView(HomeAssistantView):
     async def get(self, request: web.Request, entity_id: str) -> web.Response:
         hass: HomeAssistant = request.app["hass"]
         registry = er.async_get(hass)
-        entry = registry.async_get(entity_id)
-        if entry is None or entry.platform != DOMAIN or entry.config_entry_id is None:
-            return self.json_message("Entidad desconocida", 404)
-        config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
-        coordinator: CongaCoordinator | None = getattr(config_entry, "runtime_data", None)
-        if not isinstance(coordinator, CongaCoordinator):
-            return self.json_message("La integración no está cargada", 503)
+        coordinator = _coordinator(hass, entity_id)
+        if isinstance(coordinator, str):
+            return self.json_message(coordinator, 404 if coordinator.startswith("Entidad") else 503)
         payload = await hass.async_add_executor_job(card_payload, coordinator, _plan_switches(registry, coordinator))
         return self.json(payload)
+
+
+class CongaHistoryImageView(HomeAssistantView):
+    url = f"/api/{DOMAIN}/history_image/{{entity_id}}"
+    name = f"api:{DOMAIN}:history_image"
+    requires_auth = True
+
+    async def get(self, request: web.Request, entity_id: str) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        coordinator = _coordinator(hass, entity_id)
+        if isinstance(coordinator, str):
+            return self.json_message(coordinator, 404 if coordinator.startswith("Entidad") else 503)
+        name = request.query.get("name", "")
+        if not coordinator.client.is_history_image(coordinator.robot_id, name):
+            return self.json_message("Imagen no válida", 400)
+        try:
+            png = await coordinator.client.get_history_image(coordinator.robot_id, name)
+        except CongaError as err:
+            return self.json_message(str(err), 502)
+        # Cada limpieza tiene su propia imagen y no cambia: el navegador puede guardarla.
+        return web.Response(body=png, content_type="image/png",
+                            headers={"Cache-Control": "private, max-age=2592000, immutable"})
 
 
 def _plan_switches(registry: er.EntityRegistry, c: CongaCoordinator) -> dict[int, str]:

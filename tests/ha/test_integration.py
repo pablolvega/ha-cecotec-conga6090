@@ -301,3 +301,28 @@ async def test_clock_sync_on_start_and_dst_change(hass: HomeAssistant, enable_cu
     await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "button", "sync_time")},
                                    blocking=True)
     assert len(synced()) == 3
+
+
+async def test_history_details_and_image(hass: HomeAssistant, enable_custom_integrations, cloud: FakeCloud,  # noqa: ANN001
+                                         hass_client) -> None:  # noqa: ANN001
+    from tests.fakes import HISTORY_IMAGE, HISTORY_PNG
+
+    await _setup(hass)
+    vacuum = _entity(hass, "vacuum", "vacuum")
+    res = await hass.services.async_call(DOMAIN, "get_history", {"entity_id": vacuum}, blocking=True,
+                                         return_response=True)
+    rec = res[vacuum]["records"][0]
+    assert rec["duration_min"] == 50 and rec["area_m2"] == 28.8
+    assert (rec["fan_speed"], rec["water"], rec["map_name"], rec["image"]) == ("turbo", "medium", "Casa", HISTORY_IMAGE)
+
+    client = await hass_client()
+    with patch.object(lib_const, "DEFAULT_HISTORY_IMAGE_URL", cloud.image_url):
+        resp = await client.get(f"/api/{DOMAIN}/history_image/{vacuum}", params={"name": HISTORY_IMAGE})
+        assert resp.status == 200 and resp.content_type == "image/png"
+        assert await resp.read() == HISTORY_PNG
+        # Nada de rutas que no sean del historial de este robot
+        resp = await client.get(f"/api/{DOMAIN}/history_image/{vacuum}", params={"name": "../../etc/passwd"})
+        assert resp.status == 400
+        resp = await client.get(f"/api/{DOMAIN}/history_image/vacuum.otro", params={"name": HISTORY_IMAGE})
+        assert resp.status == 404
+    assert cloud.image_requests == [HISTORY_IMAGE]

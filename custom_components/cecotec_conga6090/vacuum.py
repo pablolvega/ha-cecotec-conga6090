@@ -35,6 +35,7 @@ from .const import (
     SERVICE_SAVE_PLAN,
     SERVICE_SPLIT_ROOM,
     WATER_LEVELS,
+    WATER_OPTIONS,
     WEEKDAYS,
 )
 from .coordinator import CongaConfigEntry, CongaCoordinator
@@ -334,12 +335,22 @@ class CongaVacuum(CongaEntity, StateVacuumEntity):
             records = await client.get_history(robot, days)
         except CongaError as err:
             raise HomeAssistantError(f"No se pudo leer el historial: {err}") from err
-        return {"records": [{
-            "begin": r.begin.isoformat(), "end": r.end.isoformat(), "duration_min": r.duration_min,
-            "area_m2": r.area_m2, "status": r.status,
-        } for r in records]}
+        return {"records": [history_record(r) for r in records]}
 
     async def async_merge_rooms(self, rooms: list[Any]) -> None:
         c = self.coordinator
         await self._run(c.async_edit_rooms(c.client.merge_rooms(c.robot_id, self._room_ids(rooms))),
                         "unir las estancias")
+
+
+def history_record(r: Any) -> dict[str, Any]:
+    """Una limpieza del historial tal como la devuelve ``get_history`` (y la usa la tarjeta)."""
+    water = {v: k for k, v in WATER_OPTIONS.items()}
+    return {
+        "id": r.record_id, "begin": r.begin.isoformat(), "end": r.end.isoformat(),
+        "duration_min": r.duration_min, "area_m2": r.area_m2, "status": r.status,
+        "fan_speed": FAN_SPEEDS[r.wind_power] if r.wind_power is not None and 0 <= r.wind_power < len(FAN_SPEEDS) else None,
+        "water": water.get(r.water_level) if r.water_level is not None else None,
+        "clean_type": r.clean_type, "map_name": r.map_name, "room_name": r.room_name,
+        "image": r.image_path or None,
+    }

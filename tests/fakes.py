@@ -128,6 +128,10 @@ STATUS = {
 
 # ---------------------------------------------------------------- servidor simulado
 
+HISTORY_IMAGE = f"oss-sweeper-report/history/17122026/{ROBOT_ID}/{ROBOT_ID}_1700000000_1700003000.png"
+HISTORY_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
 class FakeCloud:
     """Imita el WebSocket de 3irobotix con el comportamiento visto en las capturas."""
 
@@ -154,6 +158,8 @@ class FakeCloud:
         self.kicked: set[web.WebSocketResponse] = set()
         self.app = web.Application()
         self.app.router.add_get("/", self.handler)
+        self.app.router.add_get("/nas/downLoad", self.history_image)
+        self.image_requests: list[str] = []
         self.runner: web.AppRunner | None = None
         self.url = ""
 
@@ -164,6 +170,15 @@ class FakeCloud:
         await site.start()
         port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
         self.url = f"ws://127.0.0.1:{port}/"
+
+    @property
+    def image_url(self) -> str:
+        """Sustituto de ``const.DEFAULT_HISTORY_IMAGE_URL`` (imágenes del historial)."""
+        return self.url.replace("ws://", "http://") + "nas/downLoad"
+
+    async def history_image(self, request: web.Request) -> web.Response:
+        self.image_requests.append(request.query.get("name", ""))
+        return web.Response(body=HISTORY_PNG, content_type="image/png")
 
     async def stop(self) -> None:
         for ws in self.sockets:
@@ -233,7 +248,9 @@ class FakeCloud:
             elif svc == "sweeper-report/app/sweeping_info":
                 await reply({"total": "1", "data": [{"beginTime": 1_700_000_000, "endTime": 1_700_003_000,
                                                      "cleanTime": 50, "totalArea": 2880, "taskStatus": 1,
-                                                     "sweepImgUrl": "oss/x.png"}]})
+                                                     "cleanPerfer": 3, "waterCtrl": 12, "cleanType": 52,
+                                                     "sweepOrMopping": 0, "mapName": "Casa", "roomName": "",
+                                                     "id": "77", "sweepImgUrl": HISTORY_IMAGE}]})
             elif svc == "sweeper-transmit/transmit/to_bind":
                 await reply(True)
                 await self._robot(ws, content["data"], content["targets"][0])

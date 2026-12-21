@@ -18,7 +18,7 @@ from conga6090 import (
     CongaError,
     const,
 )
-from tests.fakes import PASSWORD, ROBOT_ID, TOKEN, USER_ID, USERNAME, FakeCloud
+from tests.fakes import HISTORY_IMAGE, HISTORY_PNG, PASSWORD, ROBOT_ID, TOKEN, USER_ID, USERNAME, FakeCloud
 
 Body = Callable[[FakeCloud, aiohttp.ClientSession], Awaitable[None]]
 
@@ -86,6 +86,8 @@ def test_devices_status_and_history() -> None:
             await c.get_status(ROBOT_ID)
             hist = await c.get_history(ROBOT_ID)
             assert hist[0].duration_min == 50
+            assert (hist[0].wind_power, hist[0].water_level, hist[0].map_name) == (3, 12, "Casa")
+            assert hist[0].image_path == HISTORY_IMAGE
 
     cloud = run(body)
     controls = [cmd["control"] for cmd in cloud.commands]
@@ -429,3 +431,20 @@ def test_set_time_payload() -> None:
     cloud = run(body)
     cmds = [cmd for cmd in cloud.commands if cmd["control"] == "set_time"]
     assert cmds == [{"control": "set_time", "timezone": 3600, "time": 1_766_000_000}]
+
+
+def test_history_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        monkeypatch.setattr(const, "DEFAULT_HISTORY_IMAGE_URL", cloud.image_url)
+        c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url)
+        assert await c.get_history_image(ROBOT_ID, HISTORY_IMAGE) == HISTORY_PNG
+        assert cloud.image_requests == [HISTORY_IMAGE]
+        # Solo imágenes del historial de ese robot: nada de rutas arbitrarias
+        for bad in ("oss-sweeper-report/history/1/999/x.png", f"oss-sweeper-report/history/../{ROBOT_ID}/x.png",
+                    f"other/{ROBOT_ID}/x.png", f"oss-sweeper-report/history/1/{ROBOT_ID}/x.png?a=b"):
+            with pytest.raises(CongaError):
+                await c.get_history_image(ROBOT_ID, bad)
+        assert len(cloud.image_requests) == 1
+        assert cloud.connections == 0  # no abre sesión con la nube
+
+    run(body)
