@@ -438,13 +438,16 @@ def test_history_image(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(const, "DEFAULT_HISTORY_IMAGE_URL", cloud.image_url)
         c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url)
         assert await c.get_history_image(ROBOT_ID, HISTORY_IMAGE) == HISTORY_PNG
-        assert cloud.image_requests == [HISTORY_IMAGE]
+        # sweepImgUrl tal como llega de la nube: dirección de descarga con la ruta en name
+        url = f"/sweeper-report/robot/nas/downLoad?name={HISTORY_IMAGE}"
+        assert await c.get_history_image(ROBOT_ID, url) == HISTORY_PNG
+        assert cloud.image_requests == [HISTORY_IMAGE, HISTORY_IMAGE]
         # Solo imágenes del historial de ese robot: nada de rutas arbitrarias
         for bad in ("oss-sweeper-report/history/1/999/x.png", f"oss-sweeper-report/history/../{ROBOT_ID}/x.png",
                     f"other/{ROBOT_ID}/x.png", f"oss-sweeper-report/history/1/{ROBOT_ID}/x.png?a=b"):
             with pytest.raises(CongaError):
                 await c.get_history_image(ROBOT_ID, bad)
-        assert len(cloud.image_requests) == 1
+        assert len(cloud.image_requests) == 2
         assert cloud.connections == 0  # no abre sesión con la nube
 
     run(body)

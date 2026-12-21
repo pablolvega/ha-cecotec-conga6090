@@ -48,7 +48,7 @@ def test_history_record_details() -> None:
     r = CleaningRecord.from_api({"id": "9", "beginTime": 1_797_496_049, "endTime": 1_797_500_842, "cleanTime": 57,
                                  "totalArea": 2880, "taskStatus": 1, "cleanType": 52, "cleanPerfer": 2,
                                  "waterCtrl": 10, "sweepOrMopping": 0, "mapName": "Casa", "roomName": "",
-                                 "sweepImgUrl": "oss-sweeper-report/history/x.png"})
+                                 "sweepImgUrl": "/sweeper-report/robot/nas/downLoad?name=oss-sweeper-report/history/x.png"})
     assert (r.record_id, r.wind_power, r.water_level, r.clean_type, r.mopping) == ("9", 2, 10, 52, 0)
     assert (r.map_name, r.room_name, r.image_path) == ("Casa", "", "oss-sweeper-report/history/x.png")
 

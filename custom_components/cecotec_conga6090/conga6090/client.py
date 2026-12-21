@@ -41,7 +41,7 @@ from .exceptions import (
     CongaTimeoutError,
 )
 from .mapdata import FRAME_LIVE_MAP, FRAME_POSE, FRAME_SAVED_MAPS, Frame, Pose, RobotMap, Room, parse_frame
-from .models import CleaningPlan, CleaningRecord, Device, RobotStatus, weekday_mask
+from .models import CleaningPlan, CleaningRecord, Device, RobotStatus, history_image_name, weekday_mask
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -636,6 +636,7 @@ class CongaClient:
     @staticmethod
     def is_history_image(robot_id: int, path: str) -> bool:
         """``path`` es una imagen del historial de ese robot (y no otra ruta cualquiera)."""
+        path = history_image_name(path)
         return (path.startswith(const.HISTORY_IMAGE_PREFIX) and path.endswith(".png") and ".." not in path
                 and f"/{robot_id}/" in path and "?" not in path and "#" not in path)
 
@@ -644,6 +645,7 @@ class CongaClient:
 
         El servidor de imágenes no pide autenticación; no cuenta como consulta al robot.
         """
+        path = history_image_name(path)
         if not self.is_history_image(robot_id, path):
             raise CongaError(f"imagen del historial no válida: {path!r}")
         try:
