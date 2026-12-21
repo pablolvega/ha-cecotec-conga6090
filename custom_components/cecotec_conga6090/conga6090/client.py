@@ -1150,7 +1150,7 @@ class CongaClient:
 
     @user_action
     async def stop(self, robot_id: int) -> None:
-        """Sin verificar en captura (API.md §5.2)."""
+        """Para el robot donde está (probado con el robot; API.md §5.2)."""
         await self.set_mode(robot_id, const.MODE_TYPE_CLEAN, const.MODE_VALUE_STOP)
 
     @user_action
