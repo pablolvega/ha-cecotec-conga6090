@@ -22,12 +22,13 @@ from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .conga6090 import CongaError, RobotMap
 from .conga6090.mapdata import cell_room, history_image
 from .const import DOMAIN, FAN_SPEEDS, WATER_OPTIONS
 from .coordinator import CongaCoordinator
-from .plans import DAY_NAMES
+from .plans import DAY_NAMES, next_run
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ def card_payload(c: CongaCoordinator, switches: dict[int, str]) -> dict[str, Any
         "map": None,
         "rooms": [{"id": r.room_id, "name": r.name} for r in data.rooms],
         "plans": [_plan(p, switches.get(p.plan_id)) for p in data.plans] if data.plans is not None else None,
+        "next_plan": _next_plan(data.plans),
         "fan_speeds": list(FAN_SPEEDS),
         "water_options": WATER_OPTIONS,
         "days": DAY_NAMES,
@@ -138,6 +140,15 @@ def card_payload(c: CongaCoordinator, switches: dict[int, str]) -> dict[str, Any
         for room in out["map"]["rooms"]:
             room["name"] = names.get(room["id"], room["name"])
     return out
+
+
+def _next_plan(plans: Any) -> dict[str, Any] | None:
+    """Próxima limpieza programada (la misma que el sensor «Próximo plan»)."""
+    found = next_run(plans, dt_util.now(), dt_util.get_default_time_zone())
+    if found is None:
+        return None
+    when, plan = found
+    return {"at": when.isoformat(), "id": plan.plan_id, "name": plan.name}
 
 
 def _plan(p: Any, switch: str | None) -> dict[str, Any]:

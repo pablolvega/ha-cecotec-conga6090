@@ -1076,7 +1076,25 @@ class CongaClient:
 
     @user_action
     async def clean_all(self, robot_id: int) -> None:
-        """Limpieza única de toda la casa, como el botón de la app."""
+        """Limpieza única de toda la casa, como el botón de la app.
+
+        Con mapa, ``setRoomCleanPlan`` con todas las estancias (como la app). Sin mapa (robot nuevo,
+        mapa borrado) no hay estancias que mandar: se arranca con ``set_mode`` (``type`` 0,
+        ``value`` 1), que desde la base limpia toda la casa (API.md §5.2); en esa primera limpieza el
+        robot crea el mapa.
+        """
+        try:
+            robot_map = self.maps.get(robot_id) or await self.get_map(robot_id, timeout=8.0)
+            rooms = robot_map.rooms
+        except CongaConnectionError:
+            raise
+        except CongaError as err:
+            _LOGGER.debug("Sin mapa para limpiar toda la casa (%s)", err)
+            rooms = []
+        if not rooms:
+            _LOGGER.info("El robot no tiene mapa ni estancias: se arranca sin ellas y crea el mapa al limpiar")
+            await self.resume(robot_id)
+            return
         await self.clean_rooms(robot_id, None)
 
     @user_action

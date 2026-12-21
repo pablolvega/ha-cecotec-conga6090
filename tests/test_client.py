@@ -461,3 +461,28 @@ def test_history_image_error_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
             await c.get_history_file(ROBOT_ID, HISTORY_IMAGE)
 
     run(body)
+
+
+def test_clean_all_without_map_starts_anyway() -> None:
+    """Sin mapa no hay estancias: «limpiar todo» arranca con set_mode y el robot crea el mapa."""
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        cloud.send_empty_map = True
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.clean_all(ROBOT_ID)
+
+    cloud = run(body)
+    controls = [cmd["control"] for cmd in cloud.commands]
+    assert "setRoomCleanPlan" not in controls
+    start = [cmd for cmd in cloud.commands if cmd["control"] == "set_mode"]
+    assert [(c["type"], c["value"]) for c in start] == [(0, 1)]
+
+
+def test_clean_all_with_map_sends_every_room() -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        async with CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url) as c:
+            await c.clean_all(ROBOT_ID)
+
+    cloud = run(body)
+    plan = [cmd for cmd in cloud.commands if cmd["control"] == "setRoomCleanPlan"][-1]
+    assert [r["room_id"] for r in plan["order"]["roomPer"]] == [10, 11]
+    assert not [cmd for cmd in cloud.commands if cmd["control"] == "set_mode"]

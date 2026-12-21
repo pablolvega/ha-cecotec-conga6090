@@ -363,9 +363,13 @@ envía siempre a `-1`. Es el robot el que devuelve `ctrltype` en su respuesta. E
 | **Reanudar** | 0 | 1 | `{"control":"set_mode","value":1,"ctrltype":1,"result":0}` (~0,3–1,5 s) | 1 |
 | **Volver a base** | 3 | 1 | `{"control":"set_mode","value":1,"ctrltype":3,"result":0}` (~1,4 s) | 5 → 0 al llegar |
 | Reanudar estando parado en la base | 0 | 1 | `ctrltype":1` | 1. Repite la última limpieza (toda la casa) |
-| Parar 🔎 | 0 | 0 | — | (no probado) |
+| Parar 🔎 | 0 | 0 | — | (no probado; es el botón Detener de la tarjeta) |
 
 Tiempos medidos: el robot confirma en 0,15–1,5 s y el push de estado cambia en < 1 s.
+
+Sin mapa (robot nuevo, mapa borrado) no hay estancias para `setRoomCleanPlan` (§5.3): «limpiar
+todo» manda entonces `set_mode` 0/1, que desde la base limpia toda la casa; en esa primera
+limpieza el robot crea el mapa. 🔎 Sin probar con un robot sin mapa.
 
 ### 5.3 Limpiar toda la casa: `setRoomCleanPlan` ✅
 

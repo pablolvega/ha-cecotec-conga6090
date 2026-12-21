@@ -46,6 +46,8 @@ const I18N = {
     cloudOther: (s) => `Otra sesión con la misma cuenta (¿la app del móvil?) está conectada. Home Assistant volverá a intentarlo en ${s} s; tus órdenes reconectan al momento.`,
     cloudOff: "Sin conexión con la nube.", cached: "Estado guardado en la nube (el robot no responde).",
     noMap: "Todavía no hay mapa.", loading: "Cargando…",
+    noMapHint: "Pulsa Empezar: el robot crea el mapa en su primera limpieza y aquí se va dibujando mientras limpia.",
+    stop: "Detener", nextPlan: "Próxima", noNextPlan: "No hay ninguna limpieza programada activa.",
     newPlan: "Nueva programación", edit: "Editar", del: "Borrar", name: "Nombre", hour: "Hora",
     days: "Días", rooms: "Estancias", repeat: "Repetir cada semana", enabled: "Activa",
     delConfirm: (n) => `¿Borrar la programación «${n}»?`,
@@ -85,6 +87,8 @@ const I18N = {
     cloudOther: (s) => `Another session with the same account (the phone app?) is connected. Home Assistant will retry in ${s} s; your commands reconnect right away.`,
     cloudOff: "No connection to the cloud.", cached: "Status cached in the cloud (robot not answering).",
     noMap: "No map yet.", loading: "Loading…",
+    noMapHint: "Press Start: the robot creates the map on its first cleaning, drawn here as it cleans.",
+    stop: "Stop", nextPlan: "Next", noNextPlan: "No active scheduled cleaning.",
     newPlan: "New schedule", edit: "Edit", del: "Delete", name: "Name", hour: "Time",
     days: "Days", rooms: "Rooms", repeat: "Repeat weekly", enabled: "Enabled",
     delConfirm: (n) => `Delete schedule "${n}"?`,
@@ -374,6 +378,7 @@ class CongaMapCard extends HTMLElement {
         <div class="controls">
           ${active ? `<button class="ctl" data-act="pause" ${this._busy ? "disabled" : ""}><ha-icon icon="mdi:pause"></ha-icon>${t.pause}</button>`
                    : `<button class="ctl" data-act="start" ${this._busy ? "disabled" : ""}><ha-icon icon="mdi:play"></ha-icon>${paused ? t.resume : t.start}</button>`}
+          ${active || paused || s.state === "returning" ? `<button class="ctl" data-act="stop" ${this._busy ? "disabled" : ""}><ha-icon icon="mdi:stop"></ha-icon>${t.stop}</button>` : ""}
           <button class="ctl" data-act="dock" ${this._busy ? "disabled" : ""}><ha-icon icon="mdi:home-import-outline"></ha-icon>${t.dock}</button>
         </div>
       </div>`;
@@ -391,7 +396,7 @@ class CongaMapCard extends HTMLElement {
 
   _mapTabHtml() {
     const t = this._t, d = this._data;
-    if (!d.map) return `<div class="msg">${t.noMap}</div>`;
+    if (!d.map) return `<div class="msg">${t.noMap}<div class="hint">${t.noMapHint}</div></div>`;
     const modes = ["rooms", "zone", "split", "merge", "rename"];
     return `
       <div class="modes">
@@ -559,7 +564,14 @@ class CongaMapCard extends HTMLElement {
           <button class="icon" data-plan-del="${p.id}" title="${t.del}"><ha-icon icon="mdi:delete-outline"></ha-icon></button>
         </div>
       </div>`).join("") : `<div class="msg">${t.noPlans}</div>`;
-    return `<div class="plans">${list}<div class="row"><button class="btn" data-act="newplan"><ha-icon icon="mdi:plus"></ha-icon>${t.newPlan}</button></div></div>`;
+    const np = this._data.next_plan;
+    const lang = this._hass.locale?.language || "es";
+    // En la zona horaria de Home Assistant, que es la del robot (no la del navegador).
+    const when = np && new Intl.DateTimeFormat(lang, { weekday: "long", day: "numeric", month: "long", hour: "2-digit",
+      minute: "2-digit", timeZone: this._hass.config?.time_zone || undefined }).format(new Date(np.at));
+    const next = `<div class="pnext"><ha-icon icon="mdi:calendar-clock"></ha-icon>${np
+      ? `<span>${t.nextPlan}: <b>${esc(when)}</b> · ${esc(np.name)}</span>` : `<span>${t.noNextPlan}</span>`}</div>`;
+    return `<div class="plans">${plans.length ? next : ""}${list}<div class="row"><button class="btn" data-act="newplan"><ha-icon icon="mdi:plus"></ha-icon>${t.newPlan}</button></div></div>`;
   }
 
   _planEditorHtml() {
@@ -786,6 +798,8 @@ class CongaMapCard extends HTMLElement {
         await this._call("vacuum", "start"); break;
       case "pause":
         await this._call("vacuum", "pause"); break;
+      case "stop":
+        await this._call("vacuum", "stop"); break;
       case "dock":
         await this._call("vacuum", "return_to_base"); break;
       case "refresh":
@@ -1013,6 +1027,7 @@ const STYLE = `
           --c-accent: var(--primary-color); --c-soft: var(--secondary-background-color, #f2f3f5);
           --c-line: var(--divider-color, rgba(0,0,0,.12)); color: var(--primary-text-color); }
   .msg { padding: 18px; text-align: center; color: var(--secondary-text-color); }
+  .msg .hint { margin-top: 8px; font-size: .9em; }
   .head { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
   .name { font-size: 1.25em; font-weight: 600; }
   .state { justify-self: end; font-size: .9em; padding: 3px 10px; border-radius: 999px; background: var(--c-soft); }
@@ -1093,6 +1108,9 @@ const STYLE = `
   .seg button.on { background: var(--c-accent); color: var(--text-primary-color, #fff); }
   .check { display: flex; gap: 8px; align-items: center; font-size: .92em; }
   .plans { display: flex; flex-direction: column; gap: 8px; }
+  .pnext { display: flex; align-items: center; gap: 8px; font-size: .92em; padding: 2px 2px 6px; }
+  .pnext ha-icon { --mdc-icon-size: 18px; color: var(--primary-color); }
+  .pnext b { font-weight: 600; }
   .plan { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 12px;
           border-radius: 12px; background: var(--c-soft); }
   .plan.off { opacity: .6; }
