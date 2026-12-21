@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-pytest_plugins = ["pytest_homeassistant_custom_component"]
+# El plugin pytest_homeassistant_custom_component se carga solo al estar instalado (entry point
+# «homeassistant»); pytest ya no acepta pytest_plugins en un conftest que no esté arriba del todo.
 
 
 @pytest.fixture(autouse=True)

@@ -111,14 +111,16 @@ async def test_full_flow(hass: HomeAssistant, enable_custom_integrations, cloud:
     assert [r["room_id"] for r in plan["order"]["roomPer"]] == [11, 10]
 
     # Push del robot -> estado al momento, sin consultar
+    # (La orden anterior ya deja el robot simulado limpiando: se espera a que llegue este push.)
+    battery = _entity(hass, "sensor", "battery")
     await cloud.push_status(workMode=1, chargeStatus=0, battary=80)
     for _ in range(50):
         await hass.async_block_till_done()
-        if hass.states.get(vacuum).state == "cleaning":
+        if hass.states.get(battery).state == "80":
             break
         await asyncio.sleep(0.02)
     assert hass.states.get(vacuum).state == "cleaning"
-    assert hass.states.get(_entity(hass, "sensor", "battery")).state == "80"
+    assert hass.states.get(battery).state == "80"
 
     # Limpiando una zona el robot no manda el mapa: si lleva un rato sin llegar, se pide
     from dataclasses import replace
