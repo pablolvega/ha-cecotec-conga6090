@@ -708,7 +708,7 @@ class CongaMapCard extends HTMLElement {
       const st = this._histImgs[r.image];
       if (!st) this._loadHistoryImage(r.image);
       img = st?.url ? `<img src="${st.url}" alt="${esc(t.histMap)}">`
-        : st?.error ? `<div class="msg">${t.histImgError}</div>` : `<div class="msg">${t.loading}</div>`;
+        : st?.error ? `<div class="msg">${t.histImgError}<div class="herr">${esc(st.error)}</div></div>` : `<div class="msg">${t.loading}</div>`;
     }
     return `<div class="hdetail">
       <div class="himg">${img}</div>
@@ -722,7 +722,11 @@ class CongaMapCard extends HTMLElement {
     try {
       const res = await this._hass.fetchWithAuth(
         `/api/${DOMAIN}/history_image/${this._config.entity}?name=${encodeURIComponent(name)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try { msg = (await res.json()).message || msg; } catch (e) { /* sin cuerpo JSON */ }
+        throw new Error(msg);
+      }
       this._histImgs[name] = { url: URL.createObjectURL(await res.blob()) };
     } catch (err) {
       this._histImgs[name] = { error: err?.message || String(err) };
@@ -1127,6 +1131,7 @@ const STYLE = `
   .hdetail { display: flex; flex-wrap: wrap; gap: 12px 16px; padding: 10px 4px 14px; border-bottom: 1px solid var(--c-line); }
   .himg { flex: 1 1 220px; min-height: 120px; display: flex; align-items: center; justify-content: center;
           background: var(--secondary-background-color, #f2f3f5); border-radius: 10px; overflow: hidden; }
+  .himg .herr { margin-top: 6px; font-size: .8em; color: var(--secondary-text-color); word-break: break-word; }
   .himg img { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
   .hdetail dl { flex: 1 1 180px; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px;
                 align-content: start; font-size: .9em; }

@@ -451,3 +451,15 @@ def test_history_image(monkeypatch: pytest.MonkeyPatch) -> None:
         assert cloud.connections == 0  # no abre sesión con la nube
 
     run(body)
+
+
+def test_history_image_error_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def body(cloud: FakeCloud, http: aiohttp.ClientSession) -> None:
+        monkeypatch.setattr(const, "DEFAULT_HISTORY_IMAGE_URL", cloud.url.replace("ws://", "http://") + "nada")
+        c = CongaClient(http, USERNAME, PASSWORD, ws_url=cloud.url)
+        with pytest.raises(CongaError, match="HTTP 404"):
+            await c.get_history_image(ROBOT_ID, HISTORY_IMAGE)
+        assert CongaClient.image_type(b"\xff\xd8\xff\xe0") == "image/jpeg"
+        assert CongaClient.image_type(b"<html>") is None
+
+    run(body)
