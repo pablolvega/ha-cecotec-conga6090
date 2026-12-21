@@ -18,6 +18,7 @@ Ejemplo::
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import contextvars
 import functools
@@ -666,14 +667,18 @@ class CongaClient:
             async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=self._request_timeout)) as resp:
                 data = await resp.read()
                 status, ctype = resp.status, resp.headers.get("Content-Type", "")
+                disposition = resp.headers.get("Content-Disposition", "")
         except asyncio.TimeoutError as err:
             raise CongaError(f"imagen del historial: el servidor no contesta ({url.split('?')[0]})") from err
         except aiohttp.ClientError as err:
             raise CongaError(f"imagen del historial: {type(err).__name__}: {err}") from err
         if status != 200 or self.image_type(data) is None:
-            sample = data[:120].decode("utf-8", "replace").replace("\n", " ")
+            # Para averiguar el formato: el archivo entero en el log (depuración temporal).
+            _LOGGER.warning("Imagen del historial que no es una imagen: HTTP %s, Content-Type %r, "
+                            "Content-Disposition %r, %d bytes, base64: %s", status, ctype, disposition,
+                            len(data), base64.b64encode(data[:300_000]).decode())
             raise CongaError(f"imagen del historial: HTTP {status}, {ctype or 'sin tipo'}, "
-                             f"{len(data)} bytes: {sample!r}")
+                             f"{len(data)} bytes, empieza por {data[:16].hex(' ')}")
         return data
 
     # ------------------------------------------------------------------ comandos al robot
