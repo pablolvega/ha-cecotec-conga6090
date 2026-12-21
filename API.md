@@ -22,7 +22,7 @@ Leyenda de fiabilidad:
 |---|---|---|
 | Descubrimiento | `https://cecotec-ota.3irobotix.net:8001/service-publish/open/upgrade/try_upgrade` | Devuelve las URL del resto de servicios |
 | **API principal** | `wss://tcp-cecotec.3irobotix.net:9090` | **Todo**: login, robots, estado, comandos, mapa, historial |
-| Imágenes del historial | `http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=…` | PNG de cada limpieza |
+| Mapas del historial | `http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=…` | Mapa de cada limpieza (`….png`, pero es protobuf comprimido) |
 | OTA app/robot | `https://cecotec-ota.3irobotix.net:8001/service-publish/app/get_robot_upgrade` | Actualizaciones (no necesario) |
 
 La app no habla con el robot directamente: **todo pasa por un único WebSocket TLS** contra
@@ -194,7 +194,7 @@ Otros servicios de cuenta que aparecen en el APK 🔎: `auth/logout` (`{"userId"
 
 - Las peticiones HTTP a la OTA usan la cabecera `authorization: <JWT>` y `traceId`.
   `get_robot_upgrade` contestó `{"code":8,"msg":"禁止访问的URI"}` (URI prohibida), así que la ignoramos.
-- `nas/downLoad` (imágenes del historial) **no lleva autenticación**: basta conocer la ruta.
+- `nas/downLoad` (mapas del historial) **no lleva autenticación**: basta conocer la ruta.
 
 ---
 
@@ -755,15 +755,21 @@ GET sweeper-report/app/sweeping_info?endTime=<ms>&page=1&pageSize=2000&robotId=<
 - La consulta usa milisegundos, pero `beginTime`/`endTime` de cada registro van en **segundos**.
 - `totalArea` parece estar en dm² ÷ 100 (2880 ≈ 28,8 m²), por confirmar.
 - `taskStatus`: 1 = completada, 2 = interrumpida (por confirmar).
-- `cleanPerfer`: potencia (0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto, como `cleanPerference` del estado; por confirmar).
-- `waterCtrl`: agua (10 sin agua … 13 alta, como `waterlevel`; por confirmar).
+- `cleanPerfer`: potencia (0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto, como `cleanPerference` del estado) ✅.
+- `waterCtrl`: agua (10 sin agua … 13 alta, como `waterlevel`) ✅.
 - `cleanType` (52 en una limpieza completa) y `sweepOrMopping` (0): sin descifrar.
-- `sweepImgUrl` es la dirección de descarga relativa al servidor de imágenes, no solo la ruta: la imagen se baja con
+- `sweepImgUrl` es la dirección de descarga relativa al servidor de imágenes, no solo la ruta: se baja con
   `GET http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=oss-sweeper-report/history/….png`.
-  Es el detalle que enseña la app al tocar una limpieza. Va por HTTP sin cifrar, así que un
-  Home Assistant con HTTPS no puede enseñarla directamente en el navegador: la integración la
-  sirve en `/api/cecotec_conga6090/history_image/<vacuum>?name=<ruta de name>` (con sesión de HA
-  y solo rutas `oss-sweeper-report/history/…/<ROBOT_ID>/….png`).
+- ✅ **No es un PNG**, aunque se llame así: `application/octet-stream`, `Content-Disposition: attachment`,
+  8–40 KB. Es el **mapa de esa limpieza** en el mismo protobuf que el mapa en vivo (`RobotMap`, §6),
+  comprimido con zlib (empieza por `78 9c`; descomprimido, ~870 KB). Trae `mapType: 3`,
+  `mapExtInfo.taskBeginDate`/`mapUploadDate` (inicio y fin de la limpieza, en segundos), cabecera de
+  800 × 800 celdas a 5 cm, rejilla, estancias con nombre, base, recorrido (`historyPose`) y dónde
+  acabó el robot. La app lo dibuja al tocar una limpieza; la librería con `mapdata.history_image`.
+- Va por HTTP sin cifrar, así que un Home Assistant con HTTPS no podría pedirlo desde el navegador:
+  la integración lo baja, lo dibuja y sirve el PNG en
+  `/api/cecotec_conga6090/history_image/<vacuum>?name=<ruta de name>` (con sesión de HA y solo rutas
+  `oss-sweeper-report/history/…/<ROBOT_ID>/….png`).
 
 ---
 

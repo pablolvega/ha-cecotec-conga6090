@@ -623,6 +623,46 @@ def _ascii(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
+def image_type(data: bytes) -> str | None:
+    """Tipo MIME de una imagen por sus primeros bytes (None si no es una imagen)."""
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def parse_history_map(data: bytes) -> RobotMap:
+    """Mapa de una limpieza del historial (lo que sirve ``nas/downLoad``).
+
+    Aunque se llame ``….png``, es el mapa de esa limpieza en protobuf (``RobotMap``, ``mapType`` 3)
+    comprimido con zlib: rejilla, estancias, base, recorrido y dónde acabó el robot. La app lo dibuja.
+    """
+    try:
+        raw = zlib.decompress(data)
+    except zlib.error as err:
+        raise ValueError(f"no es un mapa comprimido ({len(data)} bytes, empieza por {data[:8].hex(' ')})") from err
+    m = RobotMap.from_protobuf(raw)
+    if not m.is_valid():
+        raise ValueError("el mapa del historial no trae rejilla")
+    return m
+
+
+def history_image(data: bytes, *, scale: int = DEFAULT_SCALE) -> tuple[bytes, str]:
+    """Imagen de una limpieza del historial: ``(datos, tipo MIME)``.
+
+    Si el servidor manda una imagen se devuelve tal cual; si manda el mapa (lo normal), se dibuja.
+    Necesita Pillow y tarda: no llamarla desde el bucle de asyncio.
+    """
+    if kind := image_type(data):
+        return data, kind
+    return parse_history_map(data).render_png(scale=scale), "image/png"
+
+
 def render_png(m: RobotMap, *, scale: int = DEFAULT_SCALE, pose: Pose | None = None, crop: bool = True,
                margin: int = DEFAULT_MARGIN) -> bytes:
     from PIL import Image, ImageDraw

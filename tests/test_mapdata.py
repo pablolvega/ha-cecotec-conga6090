@@ -181,3 +181,25 @@ def test_split_line_crosses_obstacles_inside_room() -> None:
     assert room == 10
     assert p0[0] == pytest.approx(-1.0 + 6 * 0.05) and p1[0] == pytest.approx(-1.0 + 19 * 0.05)
     assert (11, 20) in m.filled_room_cells(10) and (25, 20) not in m.filled_room_cells(10)
+
+
+def test_history_file_is_a_compressed_map() -> None:
+    """El «.png» del historial es el mapa de esa limpieza comprimido: se dibuja."""
+    import zlib
+
+    from conga6090.mapdata import history_image, image_type, parse_history_map
+
+    from tests.fakes import history_file
+
+    m = parse_history_map(history_file())
+    assert m.width == 40 and [r.name for r in m.rooms] == ["Salón", "Cocina"] and m.path
+    png, kind = history_image(history_file())
+    assert kind == "image/png" and png.startswith(b"\x89PNG")
+    # Si algún día manda una imagen de verdad, se sirve tal cual
+    jpeg = b"\xff\xd8\xff\xe0" + b"\0" * 8
+    assert history_image(jpeg) == (jpeg, "image/jpeg")
+    assert image_type(b"<html>") is None
+    with pytest.raises(ValueError, match="no es un mapa"):
+        history_image(b"<html>")
+    with pytest.raises(ValueError, match="rejilla"):
+        history_image(zlib.compress(b""))
