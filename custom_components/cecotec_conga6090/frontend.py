@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import json
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,8 @@ from .conga6090.mapdata import cell_room
 from .const import DOMAIN, FAN_SPEEDS, WATER_OPTIONS
 from .coordinator import CongaCoordinator
 from .plans import DAY_NAMES
+
+_LOGGER = logging.getLogger(__name__)
 
 CARD_URL = f"/{DOMAIN}/conga-map-card.js"
 CARD_FILE = Path(__file__).parent / "www" / "conga-map-card.js"
@@ -87,9 +90,10 @@ class CongaHistoryImageView(HomeAssistantView):
         try:
             png = await coordinator.client.get_history_image(coordinator.robot_id, name)
         except CongaError as err:
+            _LOGGER.warning("No se pudo descargar la imagen de una limpieza: %s", err)
             return self.json_message(str(err), 502)
         # Cada limpieza tiene su propia imagen y no cambia: el navegador puede guardarla.
-        return web.Response(body=png, content_type="image/png",
+        return web.Response(body=png, content_type=coordinator.client.image_type(png) or "image/png",
                             headers={"Cache-Control": "private, max-age=2592000, immutable"})
 
 
