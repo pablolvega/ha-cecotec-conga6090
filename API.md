@@ -755,7 +755,14 @@ GET sweeper-report/app/sweeping_info?endTime=<ms>&page=1&pageSize=2000&robotId=<
 - La consulta usa milisegundos, pero `beginTime`/`endTime` de cada registro van en **segundos**.
 - `totalArea` parece estar en dm² ÷ 100 (2880 ≈ 28,8 m²), por confirmar.
 - `taskStatus`: 1 = completada, 2 = interrumpida (por confirmar).
+- `cleanPerfer`: potencia (0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto, como `cleanPerference` del estado; por confirmar).
+- `waterCtrl`: agua (10 sin agua … 13 alta, como `waterlevel`; por confirmar).
+- `cleanType` (52 en una limpieza completa) y `sweepOrMopping` (0): sin descifrar.
 - La imagen se baja con `GET http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=<sweepImgUrl>`.
+  Es el detalle que enseña la app al tocar una limpieza. Va por HTTP sin cifrar, así que un
+  Home Assistant con HTTPS no puede enseñarla directamente en el navegador: la integración la
+  sirve en `/api/cecotec_conga6090/history_image/<vacuum>?name=<sweepImgUrl>` (con sesión de HA
+  y solo rutas `oss-sweeper-report/history/…/<ROBOT_ID>/….png`).
 
 ---
 

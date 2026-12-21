@@ -4,6 +4,7 @@ from __future__ import annotations
 DISCOVERY_URL = "https://cecotec-ota.3irobotix.net:8001/service-publish/open/upgrade/try_upgrade"
 DEFAULT_WS_URL = "wss://tcp-cecotec.3irobotix.net:9090"
 DEFAULT_HISTORY_IMAGE_URL = "http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad"
+HISTORY_IMAGE_PREFIX = "oss-sweeper-report/history/"
 
 # Identidad de la app oficial 1.8.0
 FACTORY_ID = 1003

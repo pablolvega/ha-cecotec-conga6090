@@ -629,8 +629,34 @@ class CongaClient:
                       key=lambda r: r.begin, reverse=True)
 
     @staticmethod
-    def history_image_url(record: CleaningRecord) -> str:
-        return f"{const.DEFAULT_HISTORY_IMAGE_URL}?{urlencode({'name': record.image_path})}"
+    def history_image_url(record: CleaningRecord | str) -> str:
+        path = record if isinstance(record, str) else record.image_path
+        return f"{const.DEFAULT_HISTORY_IMAGE_URL}?{urlencode({'name': path})}"
+
+    @staticmethod
+    def is_history_image(robot_id: int, path: str) -> bool:
+        """``path`` es una imagen del historial de ese robot (y no otra ruta cualquiera)."""
+        return (path.startswith(const.HISTORY_IMAGE_PREFIX) and path.endswith(".png") and ".." not in path
+                and f"/{robot_id}/" in path and "?" not in path and "#" not in path)
+
+    async def get_history_image(self, robot_id: int, path: str) -> bytes:
+        """PNG del mapa de una limpieza del historial (``CleaningRecord.image_path``).
+
+        El servidor de imágenes no pide autenticación; no cuenta como consulta al robot.
+        """
+        if not self.is_history_image(robot_id, path):
+            raise CongaError(f"imagen del historial no válida: {path!r}")
+        try:
+            async with self._session.get(self.history_image_url(path),
+                                         timeout=aiohttp.ClientTimeout(total=self._request_timeout)) as resp:
+                if resp.status != 200:
+                    raise CongaError(f"imagen del historial: HTTP {resp.status}")
+                data = await resp.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise CongaError(f"imagen del historial: {err}") from err
+        if not data.startswith(b"\x89PNG"):
+            raise CongaError("imagen del historial: no es un PNG")
+        return data
 
     # ------------------------------------------------------------------ comandos al robot
 

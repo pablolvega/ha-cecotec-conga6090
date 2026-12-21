@@ -197,7 +197,7 @@ Funcionamiento:
   | `cecotec_conga6090.split_room` | Dividir una estancia con una línea `[[x1, y1], [x2, y2]]`; se alarga hasta las paredes |
   | `cecotec_conga6090.merge_rooms` | Unir dos o más estancias vecinas |
   | `cecotec_conga6090.clean_zone` | Limpiar rectángulos `[x1, y1, x2, y2]` (hasta 5). Si el robot está parado, primero arranca y pausa la limpieza de la estancia de la zona, porque el robot solo acepta zonas desde una limpieza en pausa (API.md §7.6) |
-  | `cecotec_conga6090.get_history` | Historial de limpiezas (devuelve datos; `days`, por defecto 30) |
+  | `cecotec_conga6090.get_history` | Historial de limpiezas (devuelve datos; `days`, por defecto 30): inicio, fin, duración, superficie, resultado, potencia (`fan_speed`), agua (`water`), mapa y la imagen de la limpieza (`image`, se ve en `/api/cecotec_conga6090/history_image/<vacuum>?name=<image>`) |
   | `vacuum.send_command` `clear_zones` | Borrar las zonas de limpieza guardadas en el mapa |
   | `vacuum.send_command` `robot_command` | Para depurar: manda un comando tal cual al robot (`params: {"control": "get_status"}`) y deja la respuesta en el log |
 
@@ -239,7 +239,9 @@ sola al arrancar HA). Tiene:
 - Estado, batería, superficie y tiempo; empezar, pausar y volver a la base.
 - Pestañas de **Programaciones** (activar, crear, editar, borrar; en cada una, el orden de las
   estancias y, en cada una, modo (auto o bordes), potencia, agua, doble pasada y turbo en
-  alfombras, como en la app) e **Historial** (30 días).
+  alfombras, como en la app) e **Historial** (30 días). Al tocar una limpieza se abre su detalle,
+  como en la app: el mapa de esa limpieza, inicio y fin, duración, superficie, resultado,
+  potencia y agua.
 
 Panel → **Editar** → **Añadir tarjeta** → *Manual*:
 

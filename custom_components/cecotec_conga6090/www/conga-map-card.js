@@ -54,7 +54,10 @@ const I18N = {
     dayShort: ["L", "M", "X", "J", "V", "S", "D"],
     dayLong: ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"],
     histEmpty: "Sin limpiezas en estos días.", histTotal: (n, a, t) => `${n} ${n === 1 ? "limpieza" : "limpiezas"} · ${a} m² · ${t}`,
-    days30: "Últimos 30 días", newName: "Nombre nuevo", splitRoom: (r) => `Dividir «${r}»`,
+    days30: "Últimos 30 días", histStart: "Inicio", histEnd: "Fin", histDuration: "Duración",
+    histStatus: "Resultado", histDone: "Completada", histStopped: "Interrumpida", histMap: "Mapa",
+    histNoImage: "Sin imagen de esta limpieza.", histImgError: "No se pudo cargar la imagen.",
+    newName: "Nombre nuevo", splitRoom: (r) => `Dividir «${r}»`,
     allRooms: "Todas", min: "min", fault: "Aviso del robot", orderHint: "orden",
     done: "Hecho",
   },
@@ -90,7 +93,10 @@ const I18N = {
     dayShort: ["M", "T", "W", "T", "F", "S", "S"],
     dayLong: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     histEmpty: "No cleanings in these days.", histTotal: (n, a, t) => `${n} ${n === 1 ? "cleaning" : "cleanings"} · ${a} m² · ${t}`,
-    days30: "Last 30 days", newName: "New name", splitRoom: (r) => `Split "${r}"`,
+    days30: "Last 30 days", histStart: "Start", histEnd: "End", histDuration: "Duration",
+    histStatus: "Result", histDone: "Completed", histStopped: "Interrupted", histMap: "Map",
+    histNoImage: "No image for this cleaning.", histImgError: "Couldn't load the image.",
+    newName: "New name", splitRoom: (r) => `Split "${r}"`,
     allRooms: "All", min: "min", fault: "Robot warning", orderHint: "order",
     done: "Done",
   },
@@ -132,6 +138,8 @@ class CongaMapCard extends HTMLElement {
     this._busy = false;
     this._twice = false;
     this._history = null;
+    this._histOpen = null;   // índice de la limpieza abierta en el historial
+    this._histImgs = {};     // image → {url} | {error} | {loading}
     this._planEdit = null;
     this._sig = "";
     this._data = null;
@@ -667,11 +675,59 @@ class CongaMapCard extends HTMLElement {
     const fmt = new Intl.DateTimeFormat(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     return `<div class="hist">
       <div class="hsum">${t.days30}: ${esc(t.histTotal(h.records.length, Math.round(area), fmtMinutes(time)))}</div>
-      ${h.records.map((r) => `<div class="hrow">
-        <ha-icon icon="mdi:check-circle-outline"></ha-icon>
-        <span class="hdate">${esc(fmt.format(new Date(r.begin)))}</span>
-        <span>${r.area_m2} m²</span><span>${fmtMinutes(r.duration_min)}</span></div>`).join("")}
+      ${h.records.map((r, i) => {
+        const open = this._histOpen === i, done = r.status !== 2;
+        return `<button class="hrow ${open ? "open" : ""}" data-hist="${i}" aria-expanded="${open}">
+          <ha-icon class="${done ? "" : "warn"}" icon="${done ? "mdi:check-circle-outline" : "mdi:alert-circle-outline"}"></ha-icon>
+          <span class="hdate">${esc(fmt.format(new Date(r.begin)))}</span>
+          <span>${r.area_m2} m²</span><span>${fmtMinutes(r.duration_min)}</span>
+          <ha-icon class="chev" icon="${open ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon></button>
+          ${open ? this._historyDetailHtml(r, lang) : ""}`;
+      }).join("")}
     </div>`;
+  }
+
+  _historyDetailHtml(r, lang) {
+    const t = this._t;
+    const hm = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
+    const day = new Intl.DateTimeFormat(lang, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const rows = [
+      [t.histStart, `${day.format(new Date(r.begin))}, ${hm.format(new Date(r.begin))}`],
+      [t.histEnd, hm.format(new Date(r.end))],
+      [t.histDuration, fmtMinutes(r.duration_min)],
+      [t.area, `${r.area_m2} m²`],
+      [t.histStatus, r.status === 2 ? t.histStopped : r.status === 1 ? t.histDone : String(r.status)],
+    ];
+    if (r.fan_speed) rows.push([t.power, t.fan[r.fan_speed] || r.fan_speed]);
+    if (r.water) rows.push([t.water, t.waterOpt[r.water] || r.water]);
+    if (r.room_name) rows.push([t.rooms, r.room_name]);
+    if (r.map_name) rows.push([t.histMap, r.map_name]);
+    let img;
+    if (!r.image) img = `<div class="msg">${t.histNoImage}</div>`;
+    else {
+      const st = this._histImgs[r.image];
+      if (!st) this._loadHistoryImage(r.image);
+      img = st?.url ? `<img src="${st.url}" alt="${esc(t.histMap)}">`
+        : st?.error ? `<div class="msg">${t.histImgError}</div>` : `<div class="msg">${t.loading}</div>`;
+    }
+    return `<div class="hdetail">
+      <div class="himg">${img}</div>
+      <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    </div>`;
+  }
+
+  async _loadHistoryImage(name) {
+    if (this._histImgs[name]) return;
+    this._histImgs[name] = { loading: true };
+    try {
+      const res = await this._hass.fetchWithAuth(
+        `/api/${DOMAIN}/history_image/${this._config.entity}?name=${encodeURIComponent(name)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this._histImgs[name] = { url: URL.createObjectURL(await res.blob()) };
+    } catch (err) {
+      this._histImgs[name] = { error: err?.message || String(err) };
+    }
+    if (this._tab === "history") this._render();
   }
 
   async _loadHistory() {
@@ -699,7 +755,8 @@ class CongaMapCard extends HTMLElement {
     if (!el) return;
     const ds = el.dataset;
     const t = this._t;
-    if (ds.tab) { this._tab = ds.tab; if (ds.tab === "history") this._history = null; this._planEdit = null; this._render(); return; }
+    if (ds.tab) { this._tab = ds.tab; if (ds.tab === "history") { this._history = null; this._histOpen = null; } this._planEdit = null; this._render(); return; }
+    if (ds.hist !== undefined) { const i = Number(ds.hist); this._histOpen = this._histOpen === i ? null : i; this._render(); return; }
     if (ds.mode) { this._setMode(ds.mode); return; }
     if (ds.zoom) { this._zoomButton(ds.zoom); return; }
     if (ds.fan !== undefined) { this._power = Number(ds.fan); this._render(); return; }
@@ -1060,9 +1117,22 @@ const STYLE = `
   .daypick button.on { background: var(--c-accent); border-color: var(--c-accent); color: var(--text-primary-color, #fff); }
   .hist { display: flex; flex-direction: column; gap: 4px; }
   .hsum { font-size: .9em; color: var(--secondary-text-color); padding-bottom: 6px; }
-  .hrow { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center; padding: 8px 4px;
-          border-bottom: 1px solid var(--c-line); font-size: .92em; }
+  .hrow { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 12px; align-items: center; padding: 8px 4px;
+          border: none; border-bottom: 1px solid var(--c-line); background: transparent; text-align: left; width: 100%;
+          font-size: .92em; }
+  .hrow:hover, .hrow.open { background: var(--secondary-background-color, rgba(0,0,0,.04)); }
   .hrow ha-icon { --mdc-icon-size: 18px; color: var(--success-color, #2e9d62); }
+  .hrow ha-icon.warn { color: var(--warning-color, #e0a030); }
+  .hrow ha-icon.chev { color: var(--secondary-text-color); }
+  .hdetail { display: flex; flex-wrap: wrap; gap: 12px 16px; padding: 10px 4px 14px; border-bottom: 1px solid var(--c-line); }
+  .himg { flex: 1 1 220px; min-height: 120px; display: flex; align-items: center; justify-content: center;
+          background: var(--secondary-background-color, #f2f3f5); border-radius: 10px; overflow: hidden; }
+  .himg img { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
+  .hdetail dl { flex: 1 1 180px; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px;
+                align-content: start; font-size: .9em; }
+  .hdetail dt { color: var(--secondary-text-color); }
+  .hdetail dd { margin: 0; }
+  .hdetail dd:first-of-type::first-letter { text-transform: uppercase; }
   .hdate { text-transform: capitalize; }
 `;
 
