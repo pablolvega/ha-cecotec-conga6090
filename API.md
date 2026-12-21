@@ -749,7 +749,7 @@ GET sweeper-report/app/sweeping_info?endTime=<ms>&page=1&pageSize=2000&robotId=<
  "data":[{"id":"…","taskId":"…","taskStatus":1,"beginTime":1797496049,"endTime":1797500842,
           "cleanTime":57,"totalArea":2880,"cleanType":52,"cleanPerfer":2,"waterCtrl":10,
           "sweepOrMopping":0,"mapId":"<MAP_ID>","mapName":"…","roomName":"",
-          "sweepImgUrl":"oss-sweeper-report/history/17122026/<ROBOT_ID>/<ROBOT_ID>_<inicio>_<fin>.png"}]}}
+          "sweepImgUrl":"/sweeper-report/robot/nas/downLoad?name=oss-sweeper-report/history/17122026/<ROBOT_ID>/<ROBOT_ID>_<inicio>_<fin>.png"}]}}
 ```
 
 - La consulta usa milisegundos, pero `beginTime`/`endTime` de cada registro van en **segundos**.
@@ -758,10 +758,11 @@ GET sweeper-report/app/sweeping_info?endTime=<ms>&page=1&pageSize=2000&robotId=<
 - `cleanPerfer`: potencia (0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto, como `cleanPerference` del estado; por confirmar).
 - `waterCtrl`: agua (10 sin agua … 13 alta, como `waterlevel`; por confirmar).
 - `cleanType` (52 en una limpieza completa) y `sweepOrMopping` (0): sin descifrar.
-- La imagen se baja con `GET http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=<sweepImgUrl>`.
+- `sweepImgUrl` es la dirección de descarga relativa al servidor de imágenes, no solo la ruta: la imagen se baja con
+  `GET http://web-eu.3irobotix.net:8006/sweeper-report/robot/nas/downLoad?name=oss-sweeper-report/history/….png`.
   Es el detalle que enseña la app al tocar una limpieza. Va por HTTP sin cifrar, así que un
   Home Assistant con HTTPS no puede enseñarla directamente en el navegador: la integración la
-  sirve en `/api/cecotec_conga6090/history_image/<vacuum>?name=<sweepImgUrl>` (con sesión de HA
+  sirve en `/api/cecotec_conga6090/history_image/<vacuum>?name=<ruta de name>` (con sesión de HA
   y solo rutas `oss-sweeper-report/history/…/<ROBOT_ID>/….png`).
 
 ---

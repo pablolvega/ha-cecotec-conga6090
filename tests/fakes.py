@@ -250,7 +250,8 @@ class FakeCloud:
                                                      "cleanTime": 50, "totalArea": 2880, "taskStatus": 1,
                                                      "cleanPerfer": 3, "waterCtrl": 12, "cleanType": 52,
                                                      "sweepOrMopping": 0, "mapName": "Casa", "roomName": "",
-                                                     "id": "77", "sweepImgUrl": HISTORY_IMAGE}]})
+                                                     "id": "77",
+                                                     "sweepImgUrl": f"/sweeper-report/robot/nas/downLoad?name={HISTORY_IMAGE}"}]})
             elif svc == "sweeper-transmit/transmit/to_bind":
                 await reply(True)
                 await self._robot(ws, content["data"], content["targets"][0])

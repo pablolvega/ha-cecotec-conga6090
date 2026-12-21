@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from collections.abc import Iterable
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from .faults import FAULTS, KIND_STATUS, Fault, describe_fault
 from .const import (
@@ -132,6 +133,19 @@ class RobotStatus:
         return STATE_UNKNOWN
 
 
+def history_image_name(value: str) -> str:
+    """Nombre de la imagen de una limpieza, venga como ruta o como dirección de descarga.
+
+    ``sweepImgUrl`` llega como ``/sweeper-report/robot/nas/downLoad?name=oss-sweeper-report/…png``;
+    lo que hace falta para bajarla es el parámetro ``name``.
+    """
+    value = (value or "").strip()
+    if "?" in value:
+        names = parse_qs(urlsplit(value).query).get("name")
+        return names[0] if names else ""
+    return value
+
+
 @dataclass(frozen=True)
 class CleaningRecord:
     begin: datetime
@@ -139,7 +153,7 @@ class CleaningRecord:
     duration_min: int
     area_m2: float
     status: int               # taskStatus: 1 completada, 2 interrumpida (por confirmar)
-    image_path: str           # sweepImgUrl: PNG del mapa de esa limpieza
+    image_path: str           # sweepImgUrl (solo el parámetro name): PNG del mapa de esa limpieza
     record_id: str = ""
     wind_power: int | None = None   # cleanPerfer: 0 apagada, 1 eco, 2 normal, 3 turbo, 4 auto
     water_level: int | None = None  # waterCtrl: 10 sin agua … 13 alta
@@ -157,7 +171,7 @@ class CleaningRecord:
             duration_min=_int(d.get("cleanTime")),
             area_m2=_int(d.get("totalArea")) / 100,
             status=_int(d.get("taskStatus")),
-            image_path=d.get("sweepImgUrl") or "",
+            image_path=history_image_name(str(d.get("sweepImgUrl") or "")),
             record_id=str(d.get("id") or d.get("taskId") or ""),
             wind_power=_int(d["cleanPerfer"]) if d.get("cleanPerfer") is not None else None,
             water_level=_int(d["waterCtrl"]) if d.get("waterCtrl") is not None else None,
