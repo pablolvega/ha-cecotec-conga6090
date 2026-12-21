@@ -305,7 +305,7 @@ async def test_clock_sync_on_start_and_dst_change(hass: HomeAssistant, enable_cu
 
 async def test_history_details_and_image(hass: HomeAssistant, enable_custom_integrations, cloud: FakeCloud,  # noqa: ANN001
                                          hass_client) -> None:  # noqa: ANN001
-    from tests.fakes import HISTORY_IMAGE, HISTORY_PNG
+    from tests.fakes import HISTORY_IMAGE
 
     await _setup(hass)
     vacuum = _entity(hass, "vacuum", "vacuum")
@@ -319,7 +319,8 @@ async def test_history_details_and_image(hass: HomeAssistant, enable_custom_inte
     with patch.object(lib_const, "DEFAULT_HISTORY_IMAGE_URL", cloud.image_url):
         resp = await client.get(f"/api/{DOMAIN}/history_image/{vacuum}", params={"name": HISTORY_IMAGE})
         assert resp.status == 200 and resp.content_type == "image/png"
-        assert await resp.read() == HISTORY_PNG
+        png = await resp.read()
+        assert png.startswith(b"\x89PNG")
         # Nada de rutas que no sean del historial de este robot
         resp = await client.get(f"/api/{DOMAIN}/history_image/{vacuum}", params={"name": "../../etc/passwd"})
         assert resp.status == 400

@@ -5,8 +5,8 @@
 * ``GET /api/cecotec_conga6090/map/<vacuum entity_id>``: mapa, estancias, estado y
   programaciones de ese robot (hace falta haber iniciado sesión en Home Assistant).
 * ``GET /api/cecotec_conga6090/history_image/<vacuum entity_id>?name=<image>``: PNG del mapa de
-  una limpieza del historial (``image`` de ``get_history``). La nube lo sirve por HTTP sin cifrar,
-  que el navegador no carga desde un Home Assistant con HTTPS; por eso pasa por aquí.
+  una limpieza del historial (``image`` de ``get_history``). La nube manda el mapa de esa limpieza
+  comprimido (no una imagen, aunque se llame ``.png``) y por HTTP sin cifrar: se dibuja aquí.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .conga6090 import CongaError, RobotMap
-from .conga6090.mapdata import cell_room
+from .conga6090.mapdata import cell_room, history_image
 from .const import DOMAIN, FAN_SPEEDS, WATER_OPTIONS
 from .coordinator import CongaCoordinator
 from .plans import DAY_NAMES
@@ -88,12 +88,13 @@ class CongaHistoryImageView(HomeAssistantView):
         if not coordinator.client.is_history_image(coordinator.robot_id, name):
             return self.json_message("Imagen no válida", 400)
         try:
-            png = await coordinator.client.get_history_image(coordinator.robot_id, name)
-        except CongaError as err:
-            _LOGGER.warning("No se pudo descargar la imagen de una limpieza: %s", err)
+            data = await coordinator.client.get_history_file(coordinator.robot_id, name)
+            body, content_type = await hass.async_add_executor_job(history_image, data)
+        except (CongaError, ValueError) as err:
+            _LOGGER.warning("No se pudo sacar la imagen de una limpieza: %s", err)
             return self.json_message(str(err), 502)
         # Cada limpieza tiene su propia imagen y no cambia: el navegador puede guardarla.
-        return web.Response(body=png, content_type=coordinator.client.image_type(png) or "image/png",
+        return web.Response(body=body, content_type=content_type,
                             headers={"Cache-Control": "private, max-age=2592000, immutable"})
 
 

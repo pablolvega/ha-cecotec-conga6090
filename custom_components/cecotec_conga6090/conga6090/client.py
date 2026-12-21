@@ -18,7 +18,6 @@ Ejemplo::
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import contextvars
 import functools
@@ -641,23 +640,11 @@ class CongaClient:
         return (path.startswith(const.HISTORY_IMAGE_PREFIX) and path.endswith(".png") and ".." not in path
                 and f"/{robot_id}/" in path and "?" not in path and "#" not in path)
 
-    @staticmethod
-    def image_type(data: bytes) -> str | None:
-        """Tipo MIME de una imagen por sus primeros bytes (None si no es una imagen)."""
-        if data.startswith(b"\x89PNG"):
-            return "image/png"
-        if data.startswith(b"\xff\xd8\xff"):
-            return "image/jpeg"
-        if data.startswith((b"GIF87a", b"GIF89a")):
-            return "image/gif"
-        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-            return "image/webp"
-        return None
+    async def get_history_file(self, robot_id: int, path: str) -> bytes:
+        """Archivo de una limpieza del historial (``CleaningRecord.image_path``), tal cual.
 
-    async def get_history_image(self, robot_id: int, path: str) -> bytes:
-        """Imagen (PNG) del mapa de una limpieza del historial (``CleaningRecord.image_path``).
-
-        El servidor de imágenes no pide autenticación; no cuenta como consulta al robot.
+        Aunque acabe en ``.png`` es el mapa de esa limpieza comprimido: se dibuja con
+        ``mapdata.history_image``. El servidor no pide autenticación; no cuenta como consulta al robot.
         """
         path = history_image_name(path)
         if not self.is_history_image(robot_id, path):
@@ -666,19 +653,13 @@ class CongaClient:
         try:
             async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=self._request_timeout)) as resp:
                 data = await resp.read()
-                status, ctype = resp.status, resp.headers.get("Content-Type", "")
-                disposition = resp.headers.get("Content-Disposition", "")
+                status = resp.status
         except asyncio.TimeoutError as err:
             raise CongaError(f"imagen del historial: el servidor no contesta ({url.split('?')[0]})") from err
         except aiohttp.ClientError as err:
             raise CongaError(f"imagen del historial: {type(err).__name__}: {err}") from err
-        if status != 200 or self.image_type(data) is None:
-            # Para averiguar el formato: el archivo entero en el log (depuración temporal).
-            _LOGGER.warning("Imagen del historial que no es una imagen: HTTP %s, Content-Type %r, "
-                            "Content-Disposition %r, %d bytes, base64: %s", status, ctype, disposition,
-                            len(data), base64.b64encode(data[:300_000]).decode())
-            raise CongaError(f"imagen del historial: HTTP {status}, {ctype or 'sin tipo'}, "
-                             f"{len(data)} bytes, empieza por {data[:16].hex(' ')}")
+        if status != 200 or not data:
+            raise CongaError(f"imagen del historial: HTTP {status}, {len(data)} bytes")
         return data
 
     # ------------------------------------------------------------------ comandos al robot

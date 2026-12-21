@@ -99,6 +99,11 @@ def make_robot_map(size: int = 40, map_id: int = 99, live: bool = True,
             + f_bytes(17, house) + wall)
 
 
+def history_file() -> bytes:
+    """Archivo de una limpieza del historial tal como lo sirve ``nas/downLoad``."""
+    return zlib.compress(make_robot_map(live=False))
+
+
 def frame(ftype: int, payload: bytes, robot_id: int = ROBOT_ID, seq: int = 1) -> bytes:
     topic = b"sweeper-map/syn"
     return (bytes([1]) + struct.pack(">H", len(topic)) + topic + bytes([ftype])
@@ -129,7 +134,6 @@ STATUS = {
 # ---------------------------------------------------------------- servidor simulado
 
 HISTORY_IMAGE = f"oss-sweeper-report/history/17122026/{ROBOT_ID}/{ROBOT_ID}_1700000000_1700003000.png"
-HISTORY_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
 
 class FakeCloud:
@@ -177,8 +181,10 @@ class FakeCloud:
         return self.url.replace("ws://", "http://") + "nas/downLoad"
 
     async def history_image(self, request: web.Request) -> web.Response:
+        """Como la nube: el «.png» es el mapa de la limpieza (protobuf, mapType 3) comprimido."""
         self.image_requests.append(request.query.get("name", ""))
-        return web.Response(body=HISTORY_PNG, content_type="image/png")
+        return web.Response(body=history_file(), content_type="application/octet-stream",
+                            headers={"Content-Disposition": "attachment;filename=x.png"})
 
     async def stop(self) -> None:
         for ws in self.sockets:
